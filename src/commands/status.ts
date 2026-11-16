@@ -1,11 +1,15 @@
 import type { Command, Command as CmdType } from "commander";
 import { findProjectRoot, projectRoot } from "../paths";
 import { loadLocalLock, loadLock } from "../lock";
-import { loadRemotesLock, saveRemotesLock } from "../remotes-lock";
+import {
+  loadRemotesLock,
+  remoteKeysForRef,
+  saveRemotesLock,
+} from "../remotes-lock";
 import { checkRemoteUpstreams } from "../remote-status";
 import type { UpstreamFetchReport } from "../remote-status";
 import { loadManifest } from "../manifest";
-import { PreconditionError, ResultExitError } from "../errors";
+import { NotFoundError, PreconditionError, ResultExitError } from "../errors";
 import { CLI_VERSION } from "../bundled";
 import { globalOpts } from "../global-options";
 import { parseItemRef } from "../item-ref";
@@ -14,6 +18,7 @@ import type { ExternalUserSkill } from "../external";
 import type { StatusDiff, StatusDiffView } from "../status-diff";
 import { assertNoScopeCollisions } from "../status-core";
 import { createSkillInvocationReader } from "../skill-invocations";
+import { matchRefAcrossScopes } from "../targets";
 import { formatStatusHuman, formatUserSkillsHuman } from "../status-format";
 import {
   buildStatusReport,
@@ -92,7 +97,6 @@ export function registerStatus(program: Command): void {
           ? await checkRemoteUpstreams({ remotes: loadedRemotes })
           : null;
         if (check) {
-          if (!opts.json) printFetches(check.fetches);
           // With no tracked remotes, saving would create the lock and modify
           // `.capshelf/.gitignore`, dirtying the worktree during status.
           if (check.fetches.length > 0) {
@@ -121,6 +125,21 @@ export function registerStatus(program: Command): void {
           personalClaudeExternal,
           contextCost,
         } = report;
+
+        if (
+          ref &&
+          rows.length === 0 &&
+          external.length === 0 &&
+          externalClaudePlugins.length === 0 &&
+          externalUserSkills.length === 0 &&
+          personalClaudeExternal.length === 0 &&
+          matchRefAcrossScopes(projectLock, localLock, ref).length === 0 &&
+          remoteKeysForRef(remotes, ref).length === 0
+        ) {
+          throw new NotFoundError(`not tracked in this project: ${itemRef}`);
+        }
+
+        if (check && !opts.json) printFetches(check.fetches);
 
         const diffs: StatusDiff[] = opts.diff
           ? await collectStatusDiffs({
