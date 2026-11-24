@@ -217,13 +217,13 @@ describe("Git and filesystem semantics", () => {
       "SKILL.md",
     );
     await chmod(consumerInstalled, 0o644);
-    const refusedUpdate = consume(["update", "skills/mode"]);
-    expect(refusedUpdate.exitCode).toBe(3);
-    expect(refusedUpdate.stderr.toString()).toContain(
-      "Update would destroy local state",
-    );
+    const keptUpdate = consume(["update", "skills/mode"]);
+    expect(keptUpdate.exitCode).toBe(0);
+    expect(keptUpdate.stdout.toString()).toContain("your edits are kept");
     expect(executable(consumerInstalled)).toBe(false);
-    expect(consume(["update", "skills/mode", "--yes"]).exitCode).toBe(0);
+    expect(consume(["update", "skills/mode", "--discard-local"]).exitCode).toBe(
+      0,
+    );
     expect(executable(consumerInstalled)).toBe(true);
 
     const entry = lock.items[dataKey("skills", "mode")];

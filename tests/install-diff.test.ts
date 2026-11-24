@@ -155,8 +155,8 @@ describe("PIN-7 gating", () => {
 
       const refused = await run(["update", "skills/csv-report"]);
       expect(refused.exitCode).toBe(3);
-      const message = refused.stderr.toString();
-      expect(message).toContain("Update would destroy local state");
+      const message = refused.stdout.toString();
+      expect(message).toContain("not updated");
       expect(message).toContain("template.csv");
       expect(message).toContain(
         "line endings differ — a checkout may have rewritten this file",

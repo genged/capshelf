@@ -364,8 +364,9 @@ newer on your `PATH`.
 
 - It never pushes. Sharing upstream is a separate `git push` in the data repo.
 - It never syncs the data repo in the background. These commands reach the
-  network: `init` when it clones a data repo, `data sync`, `self-update`,
-  `add <url>`, and `status --check-upstream`. `capshelf ui` makes no
+  network: `init` when it clones a data repo, `data sync`, the fetch at the
+  start of `update`, `self-update`, `add <url>`, and
+  `status --check-upstream`. `capshelf ui` makes no
   outbound connection. One exception: an interactive Homebrew install runs
   `brew outdated` to offer an update. Homebrew can update its own data over
   the network first. A successful check is cached for 24 hours. A failed

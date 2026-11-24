@@ -83,7 +83,7 @@ assert_fixed_contains 'capshelf update skills/csv-report' "$TMP/unresolvable.txt
 printf '%s\n' '# csv report v2' > "$DATA/skills/csv-report/SKILL.md"
 git -C "$DATA" add -A
 git -C "$DATA" commit -qm v2
-(cd "$PROJECT" && "${CLI[@]}" update skills/csv-report --yes >/dev/null)
+(cd "$PROJECT" && "${CLI[@]}" update skills/csv-report --discard-local >/dev/null)
 (cd "$PROJECT" && "${CLI[@]}" apply skills/csv-report > "$TMP/repaired.txt")
 assert_fixed_contains 'already-current' "$TMP/repaired.txt"
 

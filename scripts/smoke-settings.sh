@@ -43,7 +43,7 @@ SETTINGS_COMMIT="$(git -C "$DATA" log -1 --format=%H -- settings/security)"
 assert_contains '"state": "update_available"' "$TMP/settings-update-available.json"
 printf '%s\n' '{"permissions":{"allow":["Bash(git status *)"],"deny":["Read(./tmp/private/**)","Read(./.env)","Bash(curl *)"]},"env":{"PROJECT_MODE":"dev"}}' > "$A/.claude/settings.json"
 (cd "$A" && "${CLI[@]}" update settings/security --dry-run --json > "$TMP/settings-dry-run.json")
-assert_contains '"action": "would-update"' "$TMP/settings-dry-run.json"
+assert_contains '"action": "held"' "$TMP/settings-dry-run.json"
 assert_contains "$SETTINGS_COMMIT" "$TMP/settings-dry-run.json"
 assert_fixed_contains 'Bash(curl *)' "$A/.claude/settings.json"
 assert_not_contains "$SETTINGS_COMMIT" "$A/.capshelf/capshelf.lock.json"
@@ -55,10 +55,10 @@ if [[ "$UPDATE_EXIT" -ne 3 ]]; then
   echo "expected drifted non-interactive update to exit 3, got $UPDATE_EXIT"
   exit 1
 fi
-assert_fixed_contains 'Update would destroy local state' "$TMP/settings-refused-error.json"
+assert_fixed_contains '"heldReason": "merge-unsupported"' "$TMP/settings-refused.json"
 assert_fixed_contains 'Bash(curl *)' "$A/.claude/settings.json"
 assert_not_contains "$SETTINGS_COMMIT" "$A/.capshelf/capshelf.lock.json"
-(cd "$A" && "${CLI[@]}" update settings/security --yes --json >/dev/null)
+(cd "$A" && "${CLI[@]}" update settings/security --discard-local --json >/dev/null)
 assert_fixed_contains 'Read(./tmp/private/**)' "$A/.claude/settings.json"
 assert_fixed_contains 'Bash(wget *)' "$A/.claude/settings.json"
 assert_fixed_not_contains 'Bash(curl *)' "$A/.claude/settings.json"

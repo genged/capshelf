@@ -1,3 +1,5 @@
+import { realpath } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
 import {
   aheadBehind,
   currentBranch,
@@ -6,15 +8,60 @@ import {
   headSha,
   isRepoClean,
   originRemoteUrl,
+  projectPolicy,
   trackingRef,
 } from "./git";
+import { LOCAL_CONFIG_FILE, METADATA_DIR, PRODUCT_NAME } from "./identity";
+import { loadLocalConfig } from "./local-config";
 import { homeRelative } from "./paths";
+import { sanitizeDisplayText } from "./pick-core";
+import { shellQuote } from "./shell-quote";
 import { assertNever } from "./assert";
 
 /**
  * The clone is user-owned: only `git fetch` and a provably safe fast-forward of
  * the current branch are performed; everything else stops with guidance.
  */
+
+/**
+ * `git fetch` runs programs named in the repository's config, such as
+ * `core.sshCommand`. A cloned project can carry both a crafted repository and a
+ * `local.json` that selects it, so a fetch needs a binding the project's own
+ * files cannot have supplied, or a `--data` path on the command line.
+ * Returns the reason the project could have selected this repository.
+ */
+export async function projectSelectedBinding(
+  project: string,
+  dataRepo: string,
+): Promise<string | null> {
+  const config = await loadLocalConfig(project);
+  if (config !== null) {
+    if (!isAbsolute(config.dataRepo)) return "its binding is a relative path";
+    const tracked = await projectPolicy(project, [
+      "ls-files",
+      "--error-unmatch",
+      "--",
+      join(METADATA_DIR, LOCAL_CONFIG_FILE),
+    ]);
+    if (tracked.exitCode === 0) return "the project's Git tracks its binding";
+  }
+  const [root, repo] = await Promise.all([
+    realpath(project),
+    realpath(dataRepo),
+  ]);
+  const fromRoot = relative(root, repo);
+  return fromRoot === "" ||
+    (!fromRoot.startsWith("..") && !isAbsolute(fromRoot))
+    ? "it is inside this project"
+    : null;
+}
+
+/** The path comes from a project file, so it is unsafe to print or paste raw. */
+export function explicitSyncCommand(dataRepo: string): string {
+  return sanitizeDisplayText(
+    `${PRODUCT_NAME} data sync --data ${shellQuote(dataRepo)}`,
+  );
+}
 
 export type SyncState =
   | "up_to_date"
@@ -102,7 +149,10 @@ export interface SyncReport {
  * Fetch runs before the detached-HEAD check so remote-tracking refs are fresh
  * even when nothing is moved.
  */
-export async function syncData(dataRepo: string): Promise<SyncReport> {
+export async function syncData(
+  dataRepo: string,
+  opts: { fetchTimeoutMs?: number } = {},
+): Promise<SyncReport> {
   const originRaw = await originRemoteUrl(dataRepo);
   const origin = originRaw === null ? null : originRaw.trim();
   if (origin === null) {
@@ -114,7 +164,10 @@ export async function syncData(dataRepo: string): Promise<SyncReport> {
     });
   }
 
-  const fetch = await fetchOrigin(dataRepo);
+  const fetch = await fetchOrigin(
+    dataRepo,
+    opts.fetchTimeoutMs === undefined ? {} : { timeoutMs: opts.fetchTimeoutMs },
+  );
   if (!fetch.ok) {
     return buildReport({
       dataRepo,
@@ -237,6 +290,29 @@ export function syncGuidance(state: SyncState, dataRepo: string): string {
       return "check the network, authentication, or the remote URL, then retry";
     default:
       return assertNever(state);
+  }
+}
+
+/**
+ * `update` continues from the local clone after any of these states, so each
+ * one needs a warning: a silent stop would report old content as up to date.
+ */
+export function syncWarning(report: SyncReport): string | null {
+  switch (report.state) {
+    case "up_to_date":
+    case "fast_forwarded":
+    case "local_ahead":
+    case "no_origin":
+      return null;
+    case "fetch_failed":
+      return "could not fetch the data repo; using the local copy";
+    case "diverged":
+    case "dirty_worktree":
+    case "detached_head":
+    case "no_tracking_ref":
+      return `did not move the data repo (${report.state}); using the local copy. ${report.guidance}`;
+    default:
+      return assertNever(report.state);
   }
 }
 

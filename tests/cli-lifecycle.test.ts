@@ -88,22 +88,26 @@ describe("cli integration", () => {
     const lockBefore = await file(lockPath).text();
     const dryRun = await run(["update", "skills/hello", "--dry-run", "--json"]);
     expect(dryRun.exitCode).toBe(0);
-    expect(JSON.parse(dryRun.stdout.toString()).items[0].action).toBe(
-      "would-update",
-    );
+    expect(JSON.parse(dryRun.stdout.toString()).items[0].action).toBe("held");
     expect(await file(installed).text()).toBe("local edit\n");
     expect(await file(lockPath).text()).toBe(lockBefore);
 
     const refused = await run(["update", "skills/hello", "--json"]);
     expect(refused.exitCode).toBe(3);
-    expect(refused.stdout.toString()).toBe("");
-    const refusal = JSON.parse(refused.stderr.toString());
-    expect(refusal.error.message).toContain("project/data/skills/hello");
-    expect(refusal.error.hint).toContain("--yes");
+    expect(JSON.parse(refused.stdout.toString()).items[0]).toMatchObject({
+      key: "data/skills/hello",
+      action: "held",
+      heldReason: "merge-conflict",
+    });
     expect(await file(installed).text()).toBe("local edit\n");
     expect(await file(lockPath).text()).toBe(lockBefore);
 
-    const update = await run(["update", "skills/hello", "--yes", "--json"]);
+    const update = await run([
+      "update",
+      "skills/hello",
+      "--discard-local",
+      "--json",
+    ]);
     expect(update.exitCode).toBe(0);
     const item = JSON.parse(update.stdout.toString()).items.find(
       (i: { key: string }) => i.key === "data/skills/hello",
@@ -116,7 +120,7 @@ describe("cli integration", () => {
     expect(JSON.parse(status.stdout.toString()).items[0].state).toBe("ok");
   });
 
-  test("update preflights all drift before changing any selected item", async () => {
+  test("update installs clean items and holds only the edited item", async () => {
     const project = await tempRepo("capshelf-update-preflight-project-");
     const dataRepo = await tempRepo("capshelf-update-preflight-data-");
     const run = runInProcess(project);
@@ -153,14 +157,11 @@ describe("cli integration", () => {
     await commitAll(dataRepo, "updated skills");
     await writeFile(secondInstalled, "second local edit\n");
 
-    const lockPath = join(project, ".capshelf", "capshelf.lock.json");
-    const lockBefore = await file(lockPath).text();
     const update = await run(["update", "--json"]);
 
     expect(update.exitCode).toBe(3);
-    expect(await file(firstInstalled).text()).toBe("first v1\n");
+    expect(await file(firstInstalled).text()).toBe("first v2\n");
     expect(await file(secondInstalled).text()).toBe("second local edit\n");
-    expect(await file(lockPath).text()).toBe(lockBefore);
   });
 
   test("apply recreates installed skills in a fresh clone bound with set-data", async () => {

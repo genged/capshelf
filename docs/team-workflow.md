@@ -21,16 +21,14 @@ git -C "$(capshelf data path)" push
 Bob, in `~/code/checkout`:
 
 ```bash
-capshelf data sync
-# fetched origin, fast-forwarded main 4f2a9c1 -> 8e7d3b2
-capshelf status
-# data/skills/security-review  update_available
 capshelf update security-review
 ```
 
-`data sync` fetches `origin` and fast-forwards the current branch only when
-that is provably safe; diverged history, dirty worktrees, and detached HEADs
-stop with copy-pasteable git guidance. `promote` never pushes — sharing
+`update` fetches `origin` first and fast-forwards the current branch only when
+that is safe. If the fetch cannot run or the branch cannot move, `update` prints
+a warning and uses the local clone. To see what changed before you update, run
+`capshelf data sync`, then `capshelf status`. For diverged history, dirty
+worktrees, and a detached HEAD, `data sync` prints the Git commands to run. `promote` never pushes — sharing
 upstream is always an explicit `git push` in the data repo. The full network
 policy is in [`docs/security.md`](security.md).
 
@@ -51,19 +49,18 @@ result with `--diff-view installed` and publishes it with a normal
 [`docs/cli.md`](cli.md) under Stale-promote protection. A clean Git merge
 still requires human review.
 
-Taking upstream is the option that discards work, so `update` gates it
-behind the destructive-change prompt described in [`docs/cli.md`](cli.md).
-Bob reviews the drift, preserves the edit outside the item, then authorizes
-the overwrite:
+Taking upstream is the option that discards work, so a plain `update` never
+does it. See [`docs/cli.md`](cli.md). Bob reviews the edit, preserves it outside
+the item, then asks for the overwrite by name:
 
 ```bash
-capshelf status security-review --diff-view installed # what update would destroy
-capshelf update security-review --yes         # or answer y at the prompt
+capshelf status security-review --diff-view installed # the edits to lose
+capshelf update security-review --discard-local
 ```
 
 Add `--local` to both commands for a local-scope copy item; those files are
 outside project Git and are not recoverable from its diff. Step 4 of the
-proposal flow below needs no `--yes`: after a promote the installed copy
+proposal flow below needs no `--discard-local`: after a promote the installed copy
 matches the lock, so re-pinning to merged history is not a destructive change.
 
 ## Putting a new item on the shelf

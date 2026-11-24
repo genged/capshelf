@@ -4,8 +4,13 @@ import { resolveDataRepo } from "../data-repo";
 import { loadManifest } from "../manifest";
 import { assertIsGitRepo } from "../git";
 import { globalOpts } from "../global-options";
-import { ResultExitError } from "../errors";
-import { formatSyncHuman, syncData } from "../data-sync";
+import { PreconditionError, ResultExitError } from "../errors";
+import {
+  explicitSyncCommand,
+  formatSyncHuman,
+  projectSelectedBinding,
+  syncData,
+} from "../data-sync";
 
 interface SyncDataOptions {
   json?: boolean;
@@ -14,18 +19,28 @@ interface SyncDataOptions {
 export function buildSyncData(name: string): Command {
   return new Command(name)
     .description(
-      "fetch the bound data repo's origin and fast-forward when safe (the only network command)",
+      "fetch the bound data repo's origin and fast-forward when safe",
     )
     .option("--json", "output JSON")
     .action(async (opts: SyncDataOptions, cmd: Command) => {
       const project = projectRoot();
       const manifest = await loadManifest(project);
+      const override = globalOpts(cmd).data;
       const dataRepo = await resolveDataRepo({
-        override: globalOpts(cmd).data,
+        override,
         manifest,
         project,
       });
       await assertIsGitRepo(dataRepo);
+      const refusal =
+        override === undefined
+          ? await projectSelectedBinding(project, dataRepo)
+          : null;
+      if (refusal !== null) {
+        throw new PreconditionError(
+          `did not fetch the data repo because ${refusal}. A Git config in that repository can run a program during a fetch.\nIf you trust this repository, run: ${explicitSyncCommand(dataRepo)}`,
+        );
+      }
 
       const report = await syncData(dataRepo);
       const { exitCode, ...json } = report;

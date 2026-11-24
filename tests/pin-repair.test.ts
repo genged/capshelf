@@ -68,7 +68,7 @@ describe("PIN-8 unprovable pin repair", () => {
       await writeFile(join(dataRepo, "skills", "hello", "SKILL.md"), "v2\n");
       await commitAll(dataRepo, "hello v2");
 
-      const updated = await run(["update", "skills/hello", "--yes"]);
+      const updated = await run(["update", "skills/hello", "--discard-local"]);
       expect(updated.exitCode).toBe(0);
       expect(
         await readFile(
@@ -112,7 +112,7 @@ describe("PIN-8 unprovable pin repair", () => {
       }
       await commitAll(dataRepo, "skills v2");
 
-      const updated = await run(["update", "--yes"]);
+      const updated = await run(["update", "--discard-local"]);
       expect(updated.exitCode).toBe(0);
       for (const name of ["alpha", "beta", "gamma"]) {
         expect(

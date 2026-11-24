@@ -36,6 +36,11 @@ import {
 export interface PlannedDestruction {
   changes: DestructiveChange[];
   snapshotParts: string[];
+  /**
+   * The previous pin could not supply a baseline, so the changes may not be
+   * local edits. `update` keeps its repair prompt for this case.
+   */
+  currentUnresolved?: boolean;
 }
 
 export async function planCopyDirectoryDestruction(opts: {
@@ -83,15 +88,20 @@ export async function planCopyDirectoryDestruction(opts: {
       memo: opts.memo,
     });
   };
+  let currentUnresolved = false;
   const current =
     opts.repairUnresolvableCurrent === true &&
     opts.currentEntry !== opts.selectedEntry
       ? await readReconciliationFiles(
           opts.currentEntry,
           opts.currentSource,
-        ).catch(() =>
-          readReconciliationFiles(opts.selectedEntry, opts.selectedSource),
-        )
+        ).catch(() => {
+          currentUnresolved = true;
+          return readReconciliationFiles(
+            opts.selectedEntry,
+            opts.selectedSource,
+          );
+        })
       : await readReconciliationFiles(opts.currentEntry, opts.currentSource);
 
   const root = installedPath(
@@ -233,6 +243,7 @@ export async function planCopyDirectoryDestruction(opts: {
       ? changes.filter((change) => change.reason !== "managed_content")
       : changes,
     snapshotParts,
+    currentUnresolved,
   };
 }
 
@@ -432,7 +443,11 @@ export async function planSubagentDestruction(opts: {
       });
     }
   }
-  return { changes, snapshotParts };
+  return {
+    changes,
+    snapshotParts,
+    currentUnresolved: repairable && basisEntry === opts.selectedEntry,
+  };
 }
 
 export function planFragmentDestruction(opts: {

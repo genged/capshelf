@@ -85,7 +85,7 @@ describe("update moves a system item off superseded bundled content", () => {
   );
 
   test(
-    "still gates a hand-edited install and converges under --yes",
+    "keeps a hand-edited install and converges under --discard-local",
     async () => {
       const { run, installed } = await supersededSystemProject(
         "capshelf-superseded-drifted",
@@ -96,6 +96,7 @@ describe("update moves a system item off superseded bundled content", () => {
         "update",
         "skills/capshelf",
         "--dry-run",
+        "--discard-local",
         "--json",
       ]);
       expect(dryRun.exitCode).toBe(0);
@@ -113,7 +114,11 @@ describe("update moves a system item off superseded bundled content", () => {
       expect(refused.exitCode).toBe(3);
       expect(await file(installed).text()).toContain("my own edit");
 
-      const accepted = await run(["update", "skills/capshelf", "--yes"]);
+      const accepted = await run([
+        "update",
+        "skills/capshelf",
+        "--discard-local",
+      ]);
       expect(accepted.exitCode).toBe(0);
       expect(await file(installed).text()).toBe(BUNDLED_CONTENT);
     },
@@ -121,35 +126,30 @@ describe("update moves a system item off superseded bundled content", () => {
   );
 
   test(
-    "aborts when the install changes between the prompt and the write",
+    "asks no question for a hand-edited install it cannot merge",
     async () => {
       const { run, installed } = await supersededSystemProject(
-        "capshelf-superseded-revalidate",
+        "capshelf-superseded-no-question",
       );
       await writeFile(installed, "---\nname: capshelf\n---\n\nmy own edit\n");
-
+      const prompts: string[] = [];
       setDestructiveConfirmationContext({
         stdinIsTTY: true,
         stderrIsTTY: true,
-        prompt: async () => {
-          await writeFile(
-            installed,
-            "---\nname: capshelf\n---\n\nlater edit\n",
-          );
+        prompt: async (message) => {
+          prompts.push(message);
           return "y";
         },
         stderr: { write: () => true },
       });
       try {
-        const raced = await run(["update", "skills/capshelf"]);
-        expect(raced.exitCode).toBe(3);
-        expect(raced.stderr.toString()).toContain(
-          "local state changed after destructive-change preflight",
-        );
+        const held = await run(["update", "skills/capshelf"]);
+        expect(held.exitCode).toBe(3);
+        expect(prompts).toEqual([]);
       } finally {
         setDestructiveConfirmationContext(null);
       }
-      expect(await file(installed).text()).toContain("later edit");
+      expect(await file(installed).text()).toContain("my own edit");
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );

@@ -238,7 +238,7 @@ registered.
 | `data bind <path>` | bind this machine to the project's data repo clone via `.capshelf/local.json` (alias: `set-data`) | implemented |
 | `data upstream <url>` | write the committed `dataRepoUpstream` URL in `.capshelf/capshelf.json` (alias: `set-upstream`) | implemented |
 | `data path` | print the resolved local data repo path; `--json` includes the path and the normalized upstream (`null` when absent) (alias: `data-path`) | implemented |
-| `data sync` | explicitly fetch the bound data repo's `origin` and fast-forward the current branch when provably safe; one of five network operations, with the clone `init` performs for an upstream URL, `self-update`, `add <url>`, and `status --check-upstream` (alias: `sync-data`) | implemented |
+| `data sync` | explicitly fetch the bound data repo's `origin` and fast-forward the current branch when provably safe; one of six network operations, with the clone `init` performs for an upstream URL, the fetch at the start of `update`, `self-update`, `add <url>`, and `status --check-upstream` (alias: `sync-data`) | implemented |
 | `ls` | list items in master plus user-level runtime skills by default, in this project (`--here`), or user-level runtime skills only (`--user`); master/project listings show descriptions and `#tags` from item metadata; `--tag` filters master/project listings; appends a `bundles/` section for data-repo bundles | implemented |
 | `show <item>` | print metadata + content for one item, including relations and current/locked declared needs, plus runtime target coverage for MCP and subagents; `--target` narrows to one runtime | implemented |
 | `search <query...>` | search available items (data repo + system) and bundles by name, tags, description, and content; supports `--kind` and `--json`; zero matches exit 0 | implemented |
@@ -247,7 +247,7 @@ registered.
 | `rm <item>` | remove a locked data item and report every output it reconciled; clean reproducible content is prompt-free, while local edits, modes, extra paths, subagent drift, and fragment comment loss require consent or `--yes` | implemented |
 | `get-path <item>` | print the editable path. It finds the item in project or local scope. It refuses an item that both locks hold. Subagents and MCP support `--target`, while `--output` returns the corresponding runtime output. `--json` adds `scope` (`project` or `local`) | implemented |
 | `apply [<item>]` | reconcile project and local files with lockfiles after a full-set destructive preflight; a failing fragment target aborts every write, while an unresolvable copy or subagent item is reported and the rest still converge (exit 1); supports `--local`, `--dry-run`, and `--yes` | implemented |
-| `update [<item>...]` | bump content and declared-needs pins; needs-only changes do not reinstall unchanged content; `--merge` reconciles one explicit skill, plugin, or Pi extension and pins upstream without publishing; `--local` selects clone-local scope; supports `--dry-run` and explicit drift overwrite consent with `--yes` | implemented |
+| `update [<item>...]` | fetch the data repo, install newer content, and keep local edits. An edited item with a newer version asks to merge in a terminal. Otherwise it is held. Needs-only changes do not reinstall unchanged content. `--merge` reconciles one explicit skill, plugin, or Pi extension. `--discard-local` replaces local edits. `--offline` skips the fetch. `--local` selects clone-local scope. Supports `--dry-run` | implemented |
 | `share [item]` | adopt a not-yet-shared on-disk item into the data repo and report the new item's runtime target coverage; subagents scan both runtime outputs by default and require `--target` with `--from`; with no item, opens the interactive picker over unmanaged config values and untracked skills, Pi extensions, and subagents (see The picker); pick-based fragment shares print and report the equivalent non-interactive command; `--adopt` takes ownership of a skill installed from a repository URL or by skills.sh, or of a plugin installed from a repository URL. `--yes` gives consent for a plugin that `--to project` commits | implemented |
 | `move <item> --to <scope>` | move an already-tracked data item between local and project scope without changing data-repo content. `--yes` gives consent for a plugin that `--to project` commits | implemented |
 | `promote [item]` | Push edits for a tracked data item to the data repo. Fragments promote canonical source files. `--local` selects clone-local copy items. `--stale-ok` permits an intentional overwrite. With no item, the command opens the tracked-item picker. See The picker. | implemented |
@@ -278,7 +278,7 @@ there is no separate `bundle` verb family. See Bundles below.
 - `--as`, `--ref`, `--path`, `--plugin`, `--list` — supported by `add`, and only when its
   argument is a repository URL. Each one is refused with exit 3 on a shelf item
   ref, because it would otherwise read as accepted and be ignored.
-- `--check-upstream`: supported by `status`. It is one of the five network
+- `--check-upstream`: supported by `status`. It is one of the six network
   operations. The full list is in [`docs/security.md`](security.md).
 - `--adopt`: supported by `share`. It takes ownership of one installed skill
   or plugin from its previous owner.
@@ -958,8 +958,8 @@ does not apply to it.
 
 `update --merge` of a shelf plugin cannot take `--yes` for point 2. If the
 merge adds an entry, run it in a terminal and answer the prompt. To take the
-new tree without your local edits, run `capshelf update plugins/<name> --yes`
-with no `--merge` (with `--local` for a local-scope plugin).
+new tree without your local edits, run
+`capshelf update plugins/<name> --discard-local --yes` with no `--merge` (with `--local` for a local-scope plugin).
 
 The update installs exactly the tree that the prompt showed. A commit to
 the data repo after the prompt does not reach the folder.
@@ -1548,6 +1548,50 @@ They never decide anything: whether a person or a checkout rewrote the file
 is not decidable from bytes, so the classification labels the consent
 prompt and never suppresses it.
 
+### How `update` treats local edits
+
+A plain `update` never replaces a local edit. It compares each installed item
+with its pin, and then checks the data repo for a newer version.
+
+| Installed copy | Newer version | Result | Exit |
+| --- | --- | --- | --- |
+| Clean | No | Nothing changes | 0 |
+| Clean | Yes | Installs the new version | 0 |
+| Edited | No | Keeps the edits. A needs-only change moves the lock and writes no file | 0 |
+| Edited | Yes, clean merge, terminal | Asks to merge. `y` merges and `N` writes nothing | 0 |
+| Edited | Yes, clean merge, no terminal or `--json` | Holds the item and prints the `--merge` command | 3 |
+| Edited | Yes, conflict | Holds the item and names the files | 3 |
+| Edited | Yes, kind that cannot merge | Holds the item | 3 |
+
+A held item does not stop the other items. They install, and the run then
+exits 3 so that a script can see the held item. Fragments share an output file.
+If that file holds an edit, every fragment that writes to it is held.
+
+A remote skill or plugin with edits and a newer version is held with no
+question. To merge it, run `capshelf update <item> --merge`.
+
+`--yes` answers consent questions. It never discards an edit. To replace local
+edits with the data repo version, run `capshelf update <item> --discard-local`.
+A dry run with `--discard-local` lists the loss in `destructiveChanges`.
+
+If the merge inputs change while the question is open, the merge stops and
+writes nothing.
+
+In `--json` output, `action` is `kept-edits` or `held` for these items. A held
+row has `heldReason`: `merge-available` (dry run), `merge-needs-terminal`,
+`merge-explicit`, `merge-conflict`, `merge-unsupported`, or `merge-declined`. A
+conflict row lists `conflicts`. When `update` tried a fetch, the report has
+`dataSync` with `state`, `before`, and `after`.
+
+`update` fetches `origin` first, with a 15-second limit and no credential
+prompt. A failed fetch prints a warning, and the run continues from the local
+clone. `--offline` and `--dry-run` do not fetch. `update` also does not fetch
+when the project's own files can select the data repo, because `git fetch` can
+run a program that the repository's config names. This applies to a relative
+binding, a binding that the project's Git tracks, and a data repo inside the
+project. `--data <path>` and `capshelf data sync` are explicit choices, so they
+do fetch.
+
 ### Destructive-change consent
 
 `add`, `apply`, `update`, `rm`, `revert`, and Codex marketplace sync share one
@@ -1601,7 +1645,7 @@ directly.
 | Case | Result | Review or next command |
 | --- | --- | --- |
 | Clean locked content is applied, updated, removed, or already current | No prompt | Continue normally |
-| Installed managed content or mode differs | Prompt; non-TTY/JSON exits 3 | `capshelf status <item> --diff`, then rerun with `--yes` if approved |
+| Installed managed content or mode differs | `apply`, `rm`, and `revert` prompt. Non-TTY/JSON exits 3. `update` keeps the edit | `capshelf status <item> --diff`, then rerun with `--yes`, or `--discard-local` for `update` |
 | Ignored local-only file survives reconciliation | Preserved without a prompt | Its path remains installed; a collision with new managed content hard-refuses |
 | A folder in the item is a mounted volume, for example a container's `node_modules` | The volume stays in place without a prompt. `rm` keeps it too | Nothing. A managed path on the volume, or a path there that Git can see, hard-refuses with exit 3 |
 | `rm` would delete an ignored or visible extra path | Prompt names the physical path | Preserve it elsewhere or rerun `rm ... --yes` |
@@ -1675,8 +1719,8 @@ plain `capshelf update <item>`, or overwrite on purpose with `capshelf promote
 <item> --stale-ok`. The suggested commands preserve `--local` when the refusal came
 from a local-scope promote. The `--merge` choice is printed only for skills,
 plugins, and Pi extensions. For fragments and subagents the refusal offers plain
-`update` or `--stale-ok` only. `update` warns and asks before replacing a drifted
-installed copy; preserve the edit before consenting. Local-scope copy items
+`update` or `--stale-ok` only. A plain `update` keeps a drifted installed copy.
+`update --discard-local` replaces it, so preserve the edit first. Local-scope copy items
 are excluded from the project's Git repository and cannot be recovered from
 its diff.
 
@@ -1842,7 +1886,9 @@ commit the migrated lock.
 ### Repairing an unprovable pin
 
 Only `update` repairs. Its target is the *current* source commit, which is a
-new, verified target, so it can replace both pin fields after consent.
+new, verified target, so it can replace both pin fields after consent. With no
+baseline, capshelf cannot tell an edit from old content. So this case keeps the
+prompt. Without a terminal, pass `--discard-local`.
 
 `apply` and `revert` refuse. Their target is the locked commit: if that commit
 is missing, no target bytes exist, and if it resolves but its tree does not
@@ -1873,8 +1919,8 @@ capshelf data sync [--json]
 ```
 
 A project command, run from the project root. `data sync` (legacy alias
-`sync-data`) is the only capshelf command that talks to the data repo's
-`origin` after `init` has cloned it, and only when you run it. It resolves the
+`sync-data`) fetches the data repo's `origin` on request. `update` also runs
+this fetch first, as described in How `update` treats local edits. It resolves the
 data repo through the standard chain, runs the usual upstream verification
 when the manifest declares `dataRepoUpstream` (a declared upstream is *not*
 required — it syncs whatever `origin` is), fetches `origin`, and fast-forwards
@@ -1884,6 +1930,12 @@ branch's configured `@{upstream}`, falling back to `origin/<branch>` for this
 run only (capshelf never writes branch config). Everything else stops with
 copy-pasteable git guidance — capshelf never rebases, merges (non-ff), resets,
 stashes, or pushes the user-owned clone.
+
+`data sync` exits 3 and does not fetch when the project's own files can select
+the data repo. This applies to a relative binding, a binding that the project's
+Git tracks, and a data repo inside the project. `git fetch` can run a program
+that the repository's config names. If you trust the repository, pass its path
+with `--data`. The error prints the command.
 
 Exactly one outcome state per run (fetch has already happened in all states
 except `no_origin` and `fetch_failed`):
@@ -2135,9 +2187,10 @@ record. The same command installs a whole plugin. See Whole plugins below.
 
 Of the remote-skill commands, three reach the network: `add <url>`, `add
 <url> --list`, and `status --check-upstream`. A URL on the command line is the
-only thing that makes `add` networked. No project state can. `apply`, `update`,
-`rm`, `promote`, and a bare `status` never open a connection, whatever the
-project holds. The startup update check of an interactive Homebrew install is
+only thing that makes `add` networked. No project state can. `apply`, `rm`,
+`promote`, and a bare `status` never open a connection, whatever the project
+holds. `update` fetches only the bound data repo, and it never fetches a
+remote skill's repository. The startup update check of an interactive Homebrew install is
 the one exception. See Binary self-update.
 
 #### Looking before you install

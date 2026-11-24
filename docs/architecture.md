@@ -912,9 +912,12 @@ another:
 3. **`update` is opt-in per-project.** Other projects remain pinned to their
    old sha; their `status` reports "update available" but files don't change.
 
-Network sync is equally explicit: only `data sync` fetches the data repo's
-`origin`, and its only branch mutation is a provably safe fast-forward. In
-the other direction, a stale promote is a conflict (exit 3): `promote`
+Two commands fetch the data repo's `origin`: `data sync` and `update`. Their
+only branch change is a safe fast-forward. Without `--data`, they fetch only a
+data repo that the project's own files cannot select, because `git fetch` can
+run a program that the repository's config names. A dry run and `--offline` do not
+fetch. A failed fetch prints a warning, and `update` continues from the local
+clone. In the other direction, a stale promote is a conflict (exit 3): `promote`
 refuses to overwrite data-repo content newer than the calling project's
 lock, and uncommitted data-repo edits under the item's path always block.
 The reconciliation options are in [`docs/cli.md`](cli.md) under

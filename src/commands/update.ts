@@ -73,9 +73,18 @@ import {
   objectTypeAtCommit,
   resolveCommit,
 } from "../git";
+import { globalOpts } from "../global-options";
 import { PRODUCT_NAME } from "../identity";
 import { findSystemItem, shaOfSystemItem, CLI_VERSION } from "../bundled";
 import {
+  explicitSyncCommand,
+  projectSelectedBinding,
+  syncData,
+  syncWarning,
+} from "../data-sync";
+import type { SyncState } from "../data-sync";
+import {
+  ExitCode,
   itemErrorFields,
   itemErrorsExitCode,
   PreconditionError,
@@ -183,7 +192,20 @@ interface UpdateOptions {
   local?: boolean;
   yes?: boolean;
   merge?: boolean;
+  discardLocal?: boolean;
+  offline?: boolean;
 }
+
+/** Bounds the fetch that runs before an update, so a dead network cannot stall it. */
+const UPDATE_FETCH_TIMEOUT_MS = 15_000;
+
+type HeldReason =
+  | "merge-available"
+  | "merge-needs-terminal"
+  | "merge-explicit"
+  | "merge-conflict"
+  | "merge-unsupported"
+  | "merge-declined";
 
 type UpdateAction =
   | "updated"
@@ -196,7 +218,9 @@ type UpdateAction =
   | "skipped-external"
   | "error"
   | "merged"
-  | "would-merge";
+  | "would-merge"
+  | "kept-edits"
+  | "held";
 
 interface UpdateResult {
   key: string;
@@ -222,22 +246,40 @@ interface UpdateResult {
   mergeBase?: string;
   mergedUpstreamCommit?: string;
   newRuns?: PluginRuns;
+  heldReason?: HeldReason;
+  conflicts?: string[];
+  editedFiles?: number;
+  /** Differences with a cause other than a plain content edit, such as CRLF. */
+  localDifferences?: { path: string; detail: string }[];
+}
+
+class MergeConflictError extends PreconditionError {
+  readonly conflicts: string[];
+
+  constructor(message: string, conflicts: string[]) {
+    super(message);
+    this.conflicts = conflicts;
+  }
 }
 
 export function registerUpdate(program: Command): void {
   program
     .command("update [items...]")
-    .description("bump lock pointers to current upstream content, then apply")
+    .description(
+      "install newer content from the data repo and keep local edits",
+    )
     .option(
       "--dry-run",
       "preview planned lock and file changes without writing",
     )
     .option("--local", "update local-scope items")
-    .option("--yes", "overwrite local changes without prompting")
+    .option("--yes", "answer yes to consent prompts; never discards edits")
     .option(
       "--merge",
       "merge local and newer upstream content into the installed copy",
     )
+    .option("--discard-local", "replace local edits with the data repo version")
+    .option("--offline", "do not fetch the data repo first")
     .option("--json", "output JSON")
     .action(
       async (
@@ -294,6 +336,11 @@ export function registerUpdate(program: Command): void {
             "--merge and --yes cannot be used together",
           );
         }
+        if (opts.merge && opts.discardLocal) {
+          throw new PreconditionError(
+            "--merge keeps local edits and --discard-local replaces them; use one",
+          );
+        }
         // Ordinary writes never migrate the lock: refuse with the migration
         // command instead of rewriting entries as a side effect.
         const writableProjectLock = assertWritableLock(
@@ -341,6 +388,15 @@ export function registerUpdate(program: Command): void {
         if (dataRepo) {
           await assertRepoClean(dataRepo);
         }
+        // A dry run writes nothing, and a fetch or fast-forward is a write.
+        const dataSync =
+          dataRepo !== undefined && !opts.offline && !opts.dryRun
+            ? await syncBeforeUpdate(
+                project,
+                dataRepo,
+                globalOpts(cmd).data !== undefined,
+              )
+            : null;
 
         const externalSkills = await listSkillsShSkills(project);
         const externalSkillByName = new Map(
@@ -360,6 +416,7 @@ export function registerUpdate(program: Command): void {
             dryRun: opts.dryRun === true,
             json: opts.json === true,
             yes: opts.yes === true,
+            discardLocal: false,
           });
           printUpdateOutput({
             project,
@@ -408,7 +465,7 @@ export function registerUpdate(program: Command): void {
               json: opts.json === true,
               yes: opts.yes === true,
               dryRun: opts.dryRun === true,
-              advice: `review it first. --merge does not take --yes: run it in a terminal to answer the prompt, or take the new tree without your local edits with ${PRODUCT_NAME} update ${mergeItem.kind}/${mergeItem.name}${target.scope === "local" ? " --local" : ""} --yes`,
+              advice: `review it first. --merge does not take --yes: run it in a terminal to answer the prompt, or take the new tree without your local edits with ${PRODUCT_NAME} update ${mergeItem.kind}/${mergeItem.name}${target.scope === "local" ? " --local" : ""} --discard-local --yes`,
             },
           });
           if (result === null) return;
@@ -419,6 +476,7 @@ export function registerUpdate(program: Command): void {
             results: [result],
             destructivePlan: createDestructiveChangePlan([], []),
             json: opts.json === true,
+            dataSync,
           });
           return;
         }
@@ -443,9 +501,23 @@ export function registerUpdate(program: Command): void {
           projectLock: writableProjectLock,
           localLock: writableLocalLock,
           remotes,
+          discardLocal: opts.discardLocal === true,
         };
+        const settleHolds = (holds: UpdateHold[]): Promise<UpdateResult[]> =>
+          settleHeldItems({
+            holds,
+            project,
+            manifest,
+            dataRepo,
+            projectLock: writableProjectLock,
+            localLock: writableLocalLock,
+            remotes,
+            dryRun: opts.dryRun === true,
+            json: opts.json === true,
+            yes: opts.yes === true,
+          });
 
-        const preflight = await planUpdatePreflight(
+        const preflight = await planUpdateWithHolds(
           ctx,
           targets,
           writableProjectLock,
@@ -466,8 +538,13 @@ export function registerUpdate(program: Command): void {
             dryRun: true,
             json: opts.json === true,
             yes: opts.yes === true,
+            discardLocal: opts.discardLocal === true,
           });
-          const dryResults = [...preflight.results, ...dryRemote.results];
+          const dryResults = [
+            ...preflight.results,
+            ...(await settleHolds(preflight.holds)),
+            ...dryRemote.results,
+          ];
           printUpdateOutput({
             project,
             dataRepo,
@@ -475,6 +552,7 @@ export function registerUpdate(program: Command): void {
             results: dryResults,
             destructivePlan: preflight.destructivePlan,
             json: opts.json === true,
+            dataSync,
           });
           if (dryResults.some((result) => result.action === "error")) {
             throw new ResultExitError(itemErrorsExitCode(dryResults));
@@ -498,6 +576,7 @@ export function registerUpdate(program: Command): void {
             ),
             destructivePlan: preflight.destructivePlan,
             json: opts.json === true,
+            dataSync,
           });
           if (!opts.json) {
             console.log(
@@ -518,14 +597,14 @@ export function registerUpdate(program: Command): void {
           !(await confirmDestructiveChanges(preflight.destructivePlan, {
             operation: "Update",
             json: opts.json === true,
-            yes: opts.yes === true,
+            yes: opts.discardLocal === true,
             dryRun: false,
             rerunCommand: updateRerunCommand(refs, opts.local === true),
           }))
         ) {
           return;
         }
-        const revalidated = await planUpdatePreflight(
+        const revalidated = await planUpdateWithHolds(
           ctx,
           targets,
           writableProjectLock,
@@ -536,7 +615,18 @@ export function registerUpdate(program: Command): void {
           revalidated.destructivePlan,
         );
 
-        for (const target of targets) {
+        for (const hold of preflight.holds) {
+          if (hold.lockOnlyEntry === undefined) continue;
+          const lock =
+            hold.target.scope === "local"
+              ? writableLocalLock
+              : writableProjectLock;
+          lock.items[hold.target.key] = hold.lockOnlyEntry;
+          if (hold.target.scope === "local") localChanged = true;
+          else projectChanged = true;
+        }
+
+        for (const target of preflight.writable) {
           const { scope, key } = target;
           const lock =
             scope === "local" ? writableLocalLock : writableProjectLock;
@@ -631,6 +721,9 @@ export function registerUpdate(program: Command): void {
         // reverts as drift.
         if (projectChanged) await saveLock(project, writableProjectLock);
         if (localChanged) await saveLocalLock(project, writableLocalLock);
+        // Merges ask one item at a time, so they run after every clean item is
+        // written and saved: a declined question cannot undo that work.
+        results.push(...(await settleHolds(preflight.holds)));
 
         // Remote rows run after the shelf pass has saved its locks, so a remote
         // failure cannot undo the shelf pass.
@@ -646,6 +739,7 @@ export function registerUpdate(program: Command): void {
           dryRun: false,
           json: opts.json === true,
           yes: opts.yes === true,
+          discardLocal: opts.discardLocal === true,
         });
         results.push(...remoteOutcome.results);
 
@@ -656,6 +750,7 @@ export function registerUpdate(program: Command): void {
           results,
           destructivePlan: preflight.destructivePlan,
           json: opts.json === true,
+          dataSync,
         });
         if (!opts.json) {
           printRemoteAdoptGuidance(remoteOutcome.results);
@@ -664,8 +759,171 @@ export function registerUpdate(program: Command): void {
         if (results.some((r) => r.action === "error")) {
           throw new ResultExitError(itemErrorsExitCode(results));
         }
+        // A declined question is the user's answer. Every other hold leaves
+        // newer content uninstalled, and a script must be able to see that.
+        if (
+          results.some(
+            (r) => r.action === "held" && r.heldReason !== "merge-declined",
+          )
+        ) {
+          throw new ResultExitError(ExitCode.Precondition);
+        }
       },
     );
+}
+
+interface UpdateDataSync {
+  state: SyncState;
+  before: string | null;
+  after: string | null;
+}
+
+/** A sync failure never blocks: the local clone is still a valid source. */
+async function syncBeforeUpdate(
+  project: string,
+  dataRepo: string,
+  chosenOnCommandLine: boolean,
+): Promise<UpdateDataSync | null> {
+  const refusal = chosenOnCommandLine
+    ? null
+    : await projectSelectedBinding(project, dataRepo);
+  if (refusal !== null) {
+    console.error(
+      `⚠ did not fetch the data repo because ${refusal}. Using the local copy. If you trust this repository, run: ${explicitSyncCommand(dataRepo)}`,
+    );
+    return null;
+  }
+  try {
+    const report = await syncData(dataRepo, {
+      fetchTimeoutMs: UPDATE_FETCH_TIMEOUT_MS,
+    });
+    const warning = syncWarning(report);
+    if (warning !== null) console.error(`⚠ ${warning}`);
+    return { state: report.state, before: report.before, after: report.after };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error(
+      `⚠ could not fetch the data repo; using the local copy: ${detail}`,
+    );
+    return { state: "fetch_failed", before: null, after: null };
+  }
+}
+
+/**
+ * Every hold leaves its files alone. Only a data-repo copy item can merge, and
+ * only a terminal can answer the question, because a merge writes content
+ * neither side authored.
+ */
+async function settleHeldItems(input: {
+  holds: UpdateHold[];
+  project: string;
+  manifest: Manifest;
+  dataRepo: string | undefined;
+  projectLock: WritableLock;
+  localLock: WritableLock;
+  remotes: RemotesLock;
+  dryRun: boolean;
+  json: boolean;
+  yes: boolean;
+}): Promise<UpdateResult[]> {
+  const settled: UpdateResult[] = [];
+  for (const hold of input.holds) {
+    if (hold.result.heldReason !== "merge-needs-terminal" || !input.dataRepo) {
+      settled.push(hold.result);
+      continue;
+    }
+    const ref = `${hold.result.kind}/${hold.result.name}`;
+    const scopeFlag = hold.target.scope === "local" ? " --local" : "";
+    const merge = (dryRun: boolean): Promise<UpdateResult | null> =>
+      updateMergeTarget({
+        project: input.project,
+        manifest: input.manifest,
+        dataRepo: input.dataRepo!,
+        target: hold.target,
+        ...(hold.pin !== undefined && { upstreamPin: hold.pin }),
+        projectLock: input.projectLock,
+        localLock: input.localLock,
+        remotes: input.remotes,
+        dryRun,
+        consent: {
+          json: input.json,
+          yes: input.yes,
+          dryRun,
+          advice: `review it first, then run ${PRODUCT_NAME} update ${ref}${scopeFlag} --merge in a terminal`,
+        },
+      });
+    let previewed: UpdateResult | null;
+    try {
+      previewed = await merge(true);
+    } catch (error) {
+      if (error instanceof MergeConflictError) {
+        settled.push({
+          ...hold.result,
+          heldReason: "merge-conflict",
+          conflicts: error.conflicts,
+        });
+      } else if (error instanceof PreconditionError) {
+        settled.push({
+          ...hold.result,
+          heldReason: "merge-unsupported",
+          hint: error.message,
+        });
+      } else {
+        settled.push({
+          ...hold.result,
+          action: "error",
+          ...itemErrorFields(error),
+        });
+      }
+      continue;
+    }
+    if (input.dryRun) {
+      settled.push({ ...hold.result, heldReason: "merge-available" });
+      continue;
+    }
+    const context = confirmationContext();
+    if (input.json || !context.stdinIsTTY || !context.stderrIsTTY) {
+      settled.push(hold.result);
+      continue;
+    }
+    const answer = await context.prompt(
+      [
+        `${ref} has your local edits and a newer version.`,
+        `  your edits:   ${PRODUCT_NAME} status ${ref}${scopeFlag} --diff-view installed`,
+        `  new version:  ${PRODUCT_NAME} status ${ref}${scopeFlag} --diff-view upstream`,
+        "Merge the new version with your edits? [y/N] ",
+      ].join("\n"),
+    );
+    if (!/^(y|yes)$/i.test(answer.trim())) {
+      settled.push({ ...hold.result, heldReason: "merge-declined" });
+      continue;
+    }
+    try {
+      // The answer covers the merge that existed when the question appeared.
+      const current = await merge(true);
+      if (
+        current?.currentSha !== previewed?.currentSha ||
+        current?.mergeResultSha !== previewed?.mergeResultSha
+      ) {
+        throw new PreconditionError(
+          `${ref} changed during the question; nothing was written. Rerun update.`,
+        );
+      }
+      settled.push(
+        (await merge(false)) ?? {
+          ...hold.result,
+          heldReason: "merge-declined",
+        },
+      );
+    } catch (error) {
+      settled.push({
+        ...hold.result,
+        action: "error",
+        ...itemErrorFields(error),
+      });
+    }
+  }
+  return settled;
 }
 
 interface RemoteTarget {
@@ -725,6 +983,7 @@ async function runRemoteUpdates(input: {
   dryRun: boolean;
   json: boolean;
   yes: boolean;
+  discardLocal: boolean;
 }): Promise<RemoteUpdateOutcome> {
   const results: UpdateResult[] = [];
   for (const target of input.targets) {
@@ -809,6 +1068,26 @@ async function runRemoteUpdates(input: {
         remoteResult(target, "already-current", entry, preview.to, entry),
       );
       continue;
+    }
+    // `--yes` answers the new-content question only, so edits need their own
+    // explicit choice before the pin can move.
+    if (!input.merge && !input.discardLocal) {
+      const edits = await planRemotePinMove({
+        project: input.project,
+        manifest: input.manifest,
+        kind: target.kind,
+        name: target.name,
+        entry,
+        preview,
+      });
+      if (edits.changes.length > 0) {
+        results.push({
+          ...remoteResult(target, "held", entry, entry.sourceCommit),
+          heldReason: "merge-explicit",
+          editedFiles: new Set(edits.changes.map((c) => c.path)).size,
+        });
+        continue;
+      }
     }
     const consent = await confirmRemotePinMove({
       project: input.project,
@@ -1256,9 +1535,10 @@ async function updateMergeTarget(input: {
     }
     const merged = await mergeNamedTrees(baseFiles, localFiles, upstreamFiles);
     if (!merged.ok) {
-      throw new PreconditionError(
+      throw new MergeConflictError(
         `automatic merge conflicts in ${parsed.kind}/${parsed.name}; nothing changed.\n\n` +
           `  conflicting paths:\n${merged.conflicts.map((path) => `    ${path}`).join("\n")}`,
+        merged.conflicts,
       );
     }
     resultFiles = merged.files;
@@ -1581,12 +1861,102 @@ export interface UpdateContext {
    * pass re-reads `HEAD` so revalidation still sees a moved `HEAD`.
    */
   dataHead?: string;
+  discardLocal?: boolean;
 }
 
 interface UpdatePreflight {
   results: UpdateResult[];
   destructivePlan: DestructiveChangePlan;
   pins: Map<string, ApprovedSource>;
+  holds: UpdateHold[];
+}
+
+interface HeldUpdatePlan extends UpdatePreflight {
+  writable: ScopedTarget[];
+}
+
+/** An item whose files this run must not write, because they hold edits. */
+interface UpdateHold {
+  target: ScopedTarget;
+  result: UpdateResult;
+  /** Set when only lock metadata moved, so the lock can move without a write. */
+  lockOnlyEntry?: LockEntryV4;
+  pin?: PinnedSource;
+}
+
+/**
+ * Re-plans until no item is newly held: a held fragment keeps its old
+ * contribution, which can make another fragment's shared output unsafe.
+ */
+async function planUpdateWithHolds(
+  ctx: UpdateContext,
+  targets: ScopedTarget[],
+  projectLock: WritableLock,
+  localLock: WritableLock,
+): Promise<HeldUpdatePlan> {
+  const holds = new Map<string, UpdateHold>();
+  for (;;) {
+    const writable = targets.filter(
+      (target) => !holds.has(pinKey(target.scope, target.key)),
+    );
+    const plan = await planUpdatePreflight(
+      ctx,
+      writable,
+      projectLock,
+      localLock,
+    );
+    if (plan.holds.length === 0) {
+      return { ...plan, holds: [...holds.values()], writable };
+    }
+    for (const hold of plan.holds) {
+      holds.set(pinKey(hold.target.scope, hold.target.key), hold);
+    }
+  }
+}
+
+function holdFor(
+  target: ScopedTarget,
+  currentEntry: LockEntryV4,
+  outcome: TargetOutcome,
+  changes: readonly DestructiveChange[],
+): UpdateHold {
+  const selected = outcome.fragment?.entry ?? outcome.newEntry;
+  const newer =
+    selected !== undefined &&
+    entryIdentity(selected) !== entryIdentity(currentEntry);
+  const { newRuns: _newRuns, dryRun: _dryRun, ...row } = outcome.result;
+  const editedFiles = new Set(changes.map((change) => change.path)).size;
+  const localDifferences = changes.flatMap((change) =>
+    change.detail !== undefined && change.detail !== "content edit"
+      ? [{ path: change.path, detail: change.detail }]
+      : [],
+  );
+  const facts = {
+    editedFiles,
+    ...(localDifferences.length > 0 && { localDifferences }),
+  };
+  if (!newer) {
+    const lockMoved = outcome.fragment?.lockChanged ?? outcome.changed;
+    return {
+      target,
+      result: { ...row, action: "kept-edits", ...facts },
+      ...(lockMoved === true &&
+        selected !== undefined && { lockOnlyEntry: selected }),
+    };
+  }
+  const canMerge =
+    currentEntry.source === "data" &&
+    isCopyDirectoryItemKind(parseLockKey(target.key).kind);
+  return {
+    target,
+    result: {
+      ...row,
+      action: "held",
+      heldReason: canMerge ? "merge-needs-terminal" : "merge-unsupported",
+      ...facts,
+    },
+    ...(outcome.approved !== undefined && { pin: outcome.approved.pin }),
+  };
 }
 
 /**
@@ -1645,6 +2015,11 @@ async function planUpdatePreflight(
   const fragmentNextLock = structuredClone(projectLock);
   const fragmentTargets = new Set<FragmentTarget>();
   const fragmentItems = new Map<FragmentTarget, Set<string>>();
+  const fragmentOwners = new Map<
+    FragmentTarget,
+    { target: ScopedTarget; entry: LockEntryV4; outcome: TargetOutcome }[]
+  >();
+  const holds: UpdateHold[] = [];
 
   const pins = new Map<string, ApprovedSource>();
   for (const target of targets) {
@@ -1674,6 +2049,10 @@ async function planUpdatePreflight(
         const items = fragmentItems.get(fragmentTarget) ?? new Set<string>();
         items.add(`${parsed.kind}/${parsed.name}`);
         fragmentItems.set(fragmentTarget, items);
+        fragmentOwners.set(fragmentTarget, [
+          ...(fragmentOwners.get(fragmentTarget) ?? []),
+          { target, entry: currentEntry, outcome },
+        ]);
       }
       continue;
     }
@@ -1713,8 +2092,16 @@ async function planUpdatePreflight(
           repairUnresolvableCurrent: true,
           memo: ctx.memo,
         });
-        changes.push(...planned.changes);
         snapshotParts.push(...planned.snapshotParts);
+        if (
+          ctx.discardLocal !== true &&
+          planned.changes.length > 0 &&
+          planned.currentUnresolved !== true
+        ) {
+          holds.push(holdFor(target, currentEntry, outcome, planned.changes));
+        } else {
+          changes.push(...planned.changes);
+        }
       } else if (
         isCopyTargetFileItemKind(parsed.kind) &&
         currentEntry.source === "data" &&
@@ -1733,8 +2120,16 @@ async function planUpdatePreflight(
           repairUnresolvableCurrent: true,
           memo: ctx.memo,
         });
-        changes.push(...planned.changes);
         snapshotParts.push(...planned.snapshotParts);
+        if (
+          ctx.discardLocal !== true &&
+          planned.changes.length > 0 &&
+          planned.currentUnresolved !== true
+        ) {
+          holds.push(holdFor(target, currentEntry, outcome, planned.changes));
+        } else {
+          changes.push(...planned.changes);
+        }
       }
     } catch (error) {
       const failed = results.findIndex(
@@ -1815,20 +2210,44 @@ async function planUpdatePreflight(
         );
       }
     }
-    const fragmentDestruction = planFragmentDestruction({
-      project: ctx.project,
-      plans,
-      contributionStates,
-      reviewCommands,
-    });
-    changes.push(...fragmentDestruction.changes);
-    snapshotParts.push(...fragmentDestruction.snapshotParts);
+    const heldKeys = new Set<string>();
+    for (const plan of plans) {
+      const fragmentDestruction = planFragmentDestruction({
+        project: ctx.project,
+        plans: [plan],
+        contributionStates,
+        reviewCommands,
+      });
+      snapshotParts.push(...fragmentDestruction.snapshotParts);
+      if (
+        ctx.discardLocal === true ||
+        fragmentDestruction.changes.length === 0
+      ) {
+        changes.push(...fragmentDestruction.changes);
+        continue;
+      }
+      // Items share this output file, so one edit holds all of them.
+      for (const owner of fragmentOwners.get(plan.target) ?? []) {
+        const key = pinKey(owner.target.scope, owner.target.key);
+        if (heldKeys.has(key)) continue;
+        heldKeys.add(key);
+        holds.push(
+          holdFor(
+            owner.target,
+            owner.entry,
+            owner.outcome,
+            fragmentDestruction.changes,
+          ),
+        );
+      }
+    }
   }
 
   return {
     results,
     destructivePlan: createDestructiveChangePlan(changes, snapshotParts),
     pins,
+    holds,
   };
 }
 
@@ -1846,7 +2265,7 @@ function itemReviewCommand(
 }
 
 function updateRerunCommand(refs: string[], local: boolean): string {
-  return `capshelf update${refs.length > 0 ? ` ${refs.join(" ")}` : ""}${local ? " --local" : ""} --yes`;
+  return `capshelf update${refs.length > 0 ? ` ${refs.join(" ")}` : ""}${local ? " --local" : ""} --discard-local`;
 }
 
 function printUpdateOutput(opts: {
@@ -1856,6 +2275,7 @@ function printUpdateOutput(opts: {
   results: UpdateResult[];
   destructivePlan: DestructiveChangePlan;
   json: boolean;
+  dataSync?: UpdateDataSync | null;
 }): void {
   if (opts.json) {
     console.log(
@@ -1866,6 +2286,7 @@ function printUpdateOutput(opts: {
           dryRun: opts.dryRun,
           items: opts.results.map(withoutExitCode),
           destructiveChanges: opts.destructivePlan.changes,
+          ...(opts.dataSync && { dataSync: opts.dataSync }),
         },
         null,
         2,
@@ -2500,6 +2921,10 @@ function printUpdateResults(results: UpdateResult[]): void {
     } else if (r.action === "skipped-external") {
       console.log(`• ${id} skipped`);
       console.log(`  ${r.error}`);
+    } else if (r.action === "kept-edits") {
+      printKeptEdits(id, r);
+    } else if (r.action === "held") {
+      printHeld(id, r);
     } else if (r.action === "would-update") {
       console.log(`• ${id} would update`);
       printUpdateDetails(r);
@@ -2541,6 +2966,67 @@ function printUpdateResults(results: UpdateResult[]): void {
       printUpdateDetails(r);
     }
   }
+}
+
+function fileCount(count: number | undefined): string {
+  return `${count ?? 0} ${count === 1 ? "file" : "files"}`;
+}
+
+function printKeptEdits(id: string, r: UpdateResult): void {
+  const ref = `${r.kind}/${r.name}`;
+  const scopeFlag = r.scope === "local" ? " --local" : "";
+  console.log(
+    `= ${id} up to date, your edits are kept (${fileCount(r.editedFiles)})`,
+  );
+  printLocalDifferences(r, "  ");
+  console.log(
+    `  review:   ${PRODUCT_NAME} status ${ref}${scopeFlag} --diff-view installed`,
+  );
+  if (r.source === "data") {
+    console.log(
+      `  share:    ${PRODUCT_NAME} promote ${ref}${scopeFlag} -m "..."`,
+    );
+  }
+  console.log(
+    `  discard:  ${PRODUCT_NAME} update ${ref}${scopeFlag} --discard-local`,
+  );
+}
+
+function printLocalDifferences(r: UpdateResult, indent: string): void {
+  for (const { path, detail } of r.localDifferences ?? []) {
+    console.log(`${indent}${sanitizeDisplayText(path)}: ${detail}`);
+  }
+}
+
+const HELD_MESSAGES: Record<HeldReason, string> = {
+  "merge-available": "would ask to merge the new version with your edits",
+  "merge-needs-terminal": "not updated, a merge needs your answer",
+  "merge-explicit": "not updated, your edits need a choice",
+  "merge-conflict":
+    "not updated, your edits and the new version change the same lines",
+  "merge-unsupported": "not updated, this item cannot merge your edits",
+  "merge-declined": "not updated, you declined the merge",
+};
+
+function printHeld(id: string, r: UpdateResult): void {
+  const ref = `${r.kind}/${r.name}`;
+  const scopeFlag = r.scope === "local" ? " --local" : "";
+  console.log(`! ${id} ${HELD_MESSAGES[r.heldReason ?? "merge-unsupported"]}`);
+  for (const path of r.conflicts ?? []) console.log(`    conflict: ${path}`);
+  printLocalDifferences(r, "    ");
+  if (r.hint) console.log(`    ${r.hint.replaceAll("\n", "\n    ")}`);
+  console.log("    your files did not change");
+  if (
+    r.heldReason === "merge-needs-terminal" ||
+    r.heldReason === "merge-explicit"
+  ) {
+    console.log(
+      `    merge your edits: ${PRODUCT_NAME} update ${ref}${scopeFlag} --merge`,
+    );
+  }
+  console.log(
+    `    use the new version and lose your edits: ${PRODUCT_NAME} update ${ref}${scopeFlag} --discard-local`,
+  );
 }
 
 /**

@@ -481,7 +481,7 @@ describe("read-only folders", () => {
       await readOnlyTree(join(installed, "gomod"));
       await bump(dataRepo, "v2\n");
       try {
-        const update = run(["update", "skills/draw", "--yes"]);
+        const update = run(["update", "skills/draw", "--discard-local"]);
         expect(update.stderr.toString()).toBe("");
         expect(update.exitCode).toBe(0);
         expect(await readdir(installed)).toEqual(["SKILL.md"]);

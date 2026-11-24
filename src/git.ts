@@ -130,6 +130,7 @@ export interface GitInvocation {
 export interface GitRunOptions {
   env?: NodeJS.ProcessEnv;
   stdin?: string | Uint8Array;
+  timeoutMs?: number;
 }
 
 /**
@@ -256,6 +257,7 @@ async function runGit(
   const proc = Bun.spawn(argvFor(binding, args), {
     env: environmentFor(binding, options),
     ...(cwd !== undefined && { cwd }),
+    ...(options.timeoutMs !== undefined && { timeout: options.timeoutMs }),
     stdout: "pipe",
     stderr: "pipe",
     stdin:
@@ -2046,13 +2048,27 @@ export interface FetchResult {
  */
 export async function fetchOrigin(
   repo: string,
-  opts: { prune?: boolean } = {},
+  opts: { prune?: boolean; timeoutMs?: number } = {},
 ): Promise<FetchResult> {
-  const result = await sourceWrite(repo, [
-    "fetch",
-    ...(opts.prune === true ? ["--prune", "--prune-tags"] : []),
-    "origin",
-  ]);
+  const result = await sourceWrite(
+    repo,
+    [
+      "fetch",
+      ...(opts.prune === true ? ["--prune", "--prune-tags"] : []),
+      "origin",
+    ],
+    // A bounded fetch runs inside another command, so it must fail instead of
+    // waiting at a credential prompt.
+    opts.timeoutMs === undefined
+      ? {}
+      : {
+          timeoutMs: opts.timeoutMs,
+          env: {
+            ...withoutVariables(process.env, REPOSITORY_SELECTING_ENV),
+            GIT_TERMINAL_PROMPT: "0",
+          },
+        },
+  );
   return {
     ok: result.exitCode === 0,
     stderr: result.stderr,

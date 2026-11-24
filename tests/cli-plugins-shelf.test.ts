@@ -797,7 +797,7 @@ describe("shelf update plugins/<n> (D3, D7 point 2)", () => {
       const err = r.stderr.toString();
       expect(err).toContain("not updating plugins/gh-cli without consent");
       expect(err).toContain(
-        "review it first. --merge does not take --yes: run it in a terminal to answer the prompt, or take the new tree without your local edits with capshelf update plugins/gh-cli --yes",
+        "review it first. --merge does not take --yes: run it in a terminal to answer the prompt, or take the new tree without your local edits with capshelf update plugins/gh-cli --discard-local --yes",
       );
       expect(err).not.toContain("then authorize with --yes");
     },

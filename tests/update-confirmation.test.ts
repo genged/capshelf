@@ -62,10 +62,10 @@ describe("interactive destructive-change consent", () => {
   }
 
   test(
-    "y at the prompt authorizes the write for a real update",
+    "--discard-local replaces an edit that conflicts with a newer version",
     async () => {
       const { run, installed, dataRepo } = await driftedProject(
-        "capshelf-consent-yes",
+        "capshelf-consent-discard",
       );
       await writeFile(
         join(dataRepo, "skills", "hello", "SKILL.md"),
@@ -73,16 +73,14 @@ describe("interactive destructive-change consent", () => {
       );
       await commitAll(dataRepo, "hello v2");
 
-      await withTty("y", async ({ prompts, stderr }) => {
-        expect((await run(["update", "skills/hello"])).exitCode).toBe(0);
-        expect(prompts).toHaveLength(1);
-        expect(prompts[0]).toContain("Update would destroy local state");
-        expect(prompts[0]).toContain(".agents/skills/hello/SKILL.md");
-        expect(prompts[0]).toContain(
-          "capshelf status skills/hello --diff-view installed",
-        );
-        expect(prompts[0]).toContain("Continue? [y/N]");
-        expect(stderr).toEqual([]);
+      await withTty("y", async ({ prompts }) => {
+        expect((await run(["update", "skills/hello"])).exitCode).toBe(3);
+        expect(prompts).toEqual([]);
+        expect(await file(installed).text()).toBe("local edit\n");
+        expect(
+          (await run(["update", "skills/hello", "--discard-local"])).exitCode,
+        ).toBe(0);
+        expect(prompts).toEqual([]);
       });
       expect(await file(installed).text()).toBe("locked v2\n");
     },
@@ -170,7 +168,7 @@ describe("interactive destructive-change consent", () => {
     const accepted = await run([
       "update",
       "settings/security",
-      "--yes",
+      "--discard-local",
       "--json",
     ]);
     expect(accepted.exitCode).toBe(0);
@@ -212,7 +210,7 @@ describe("interactive destructive-change consent", () => {
     const accepted = await run([
       "update",
       "subagents/reviewer",
-      "--yes",
+      "--discard-local",
       "--json",
     ]);
     expect(accepted.exitCode).toBe(0);
@@ -273,7 +271,13 @@ describe("interactive destructive-change consent", () => {
     await writeFile(join(skill, "SKILL.md"), "extra v2\n");
     await commitAll(dataRepo, "extra v2");
 
-    const dryRun = await run(["update", "skills/extra", "--dry-run", "--json"]);
+    const dryRun = await run([
+      "update",
+      "skills/extra",
+      "--dry-run",
+      "--discard-local",
+      "--json",
+    ]);
     expect(dryRun.exitCode).toBe(0);
     const report = jsonOutput(dryRun);
     expect(report.destructiveChanges).toContainEqual({
@@ -289,7 +293,8 @@ describe("interactive destructive-change consent", () => {
     expect(refused.exitCode).toBe(3);
     expect(await file(localPath).text()).toBe("unique notes\n");
     expect(
-      (await run(["update", "skills/extra", "--yes", "--json"])).exitCode,
+      (await run(["update", "skills/extra", "--discard-local", "--json"]))
+        .exitCode,
     ).toBe(0);
     expect(await file(join(installed, "SKILL.md")).text()).toBe("extra v2\n");
     expect(await file(localPath).exists()).toBe(false);
@@ -331,7 +336,12 @@ describe("interactive destructive-change consent", () => {
       await writeFile(join(codex, "config.toml"), 'model = "gpt-5-codex"\n');
       await commitAll(dataRepo, "fragments v2");
 
-      const dryRun = await run(["update", "--dry-run", "--json"]);
+      const dryRun = await run([
+        "update",
+        "--dry-run",
+        "--discard-local",
+        "--json",
+      ]);
       expect(dryRun.exitCode).toBe(0);
       const report = jsonOutput(dryRun);
       // `#` comments are standard TOML that Codex reads, so dropping them is
@@ -356,14 +366,15 @@ describe("interactive destructive-change consent", () => {
       const refused = await run(["update", "--json"]);
       expect(refused.exitCode).toBe(3);
       expect(await file(codexOutput).text()).toContain("# local rationale");
-      expect(await file(settingsOutput).text()).toContain("// local context");
-
-      const accepted = await run(["update", "--yes"]);
-      expect(accepted.exitCode).toBe(0);
-      expect(accepted.stderr.toString()).toContain("comments removed");
+      // The strict-JSON target needs no consent, so the held TOML target must
+      // not stop its repair.
+      expect(refused.stderr.toString()).toContain("comments removed");
       expect(await file(settingsOutput).json()).toMatchObject({
         theme: "light",
       });
+
+      const accepted = await run(["update", "--discard-local"]);
+      expect(accepted.exitCode).toBe(0);
       expect(await file(codexOutput).text()).toContain('model = "gpt-5-codex"');
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,

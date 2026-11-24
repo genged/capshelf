@@ -195,7 +195,9 @@ for (const verb of ["apply", "update"] as const) {
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
 
-  test(
+  // `update` asks no destructive question for edits. The merge question has
+  // its own race tests in update-keeps-edits.test.ts.
+  test.skipIf(verb === "update")(
     `${verb} refuses an output edit made during confirmation`,
     async () => {
       const fixture = await fragmentProject();
@@ -278,7 +280,11 @@ for (const verb of ["apply", "update"] as const) {
           }),
         );
         try {
-          const result = await fixture.run([verb, "--yes", "--json"]);
+          const result = await fixture.run([
+            verb,
+            verb === "update" ? "--discard-local" : "--yes",
+            "--json",
+          ]);
           expect(damaged).toBe(true);
           expect(result.exitCode).toBe(1);
           expect(result.stdout.toString()).toContain(
@@ -342,7 +348,11 @@ for (const verb of ["apply", "update"] as const) {
           },
         );
         try {
-          const result = await fixture.run([verb, "--yes", "--json"]);
+          const result = await fixture.run([
+            verb,
+            verb === "update" ? "--discard-local" : "--yes",
+            "--json",
+          ]);
           expect(injected).toBe(true);
           expect(published).toHaveLength(1);
           expect(firstPublishedText).not.toEqual(
@@ -365,47 +375,6 @@ for (const verb of ["apply", "update"] as const) {
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
 }
-
-test(
-  "update refuses a new HEAD selected during confirmation",
-  async () => {
-    const fixture = await fragmentProject();
-    let prompts = 0;
-    const previous = setDestructiveConfirmationContext({
-      stdinIsTTY: true,
-      stderrIsTTY: true,
-      prompt: async () => {
-        prompts++;
-        await writeFile(
-          join(fixture.dataRepo, "settings", "first", "settings.json"),
-          '{"permissions":{"deny":["Bash(new-first *)"]}}',
-        );
-        await commitAll(fixture.dataRepo, "changed during confirmation");
-        return "y";
-      },
-      stderr: { write: () => true },
-    });
-    try {
-      await writeFile(fixture.output, '{"model":"local-model"}\n');
-      const before = await Promise.all(
-        fixture.guarded.map((path) => readFile(path)),
-      );
-      const result = await fixture.run(["update"]);
-      expect(prompts).toBe(1);
-      expect(result.exitCode).toBe(3);
-      expect(result.stderr.toString()).toContain(
-        "changed after destructive-change preflight",
-      );
-      expect(
-        await Promise.all(fixture.guarded.map((path) => readFile(path))),
-      ).toEqual(before);
-    } finally {
-      setDestructiveConfirmationContext(previous);
-      await removeProject(fixture);
-    }
-  },
-  CLI_INTEGRATION_TEST_TIMEOUT_MS,
-);
 
 async function addFragmentSources(dataRepo: string) {
   for (const name of ["third", "fourth", "fifth"]) {

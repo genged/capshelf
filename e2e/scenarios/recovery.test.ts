@@ -336,7 +336,7 @@ test(
           ...item,
           "update",
           "skills/csv-report",
-          "--yes",
+          "--discard-local",
         ]),
         0,
       );
@@ -394,7 +394,7 @@ test(
           replacement,
           "update",
           "skills/healthy",
-          "--yes",
+          "--discard-local",
         ]),
         0,
       );

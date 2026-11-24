@@ -138,17 +138,23 @@ that boundary:
 - **Network I/O only on request, with one exception.** Capshelf never
   pushes. `promote` commits to your local clone and prints the `git push`
   you may choose to run. It does not fetch the data repo behind your back
-  either. Five network operations exist: the clone
+  either. Six network operations exist: the clone
   `init` performs for a remote upstream, the explicit `capshelf data sync`
-  command, the Homebrew `self-update` command, `capshelf add <url>` including
-  `--list`, and `capshelf status --check-upstream`. `init` clones once, from
+  command, the fetch at the start of `capshelf update`, the Homebrew
+  `self-update` command, `capshelf add <url>` including `--list`, and
+  `capshelf status --check-upstream`. `init` clones once, from
   `--data <url>` or from a committed `dataRepoUpstream`. `capshelf ui`
-  listens on 127.0.0.1 and makes no outbound connection. `data sync` is the
-  single verb that talks to the data repo's `origin` — it fetches and fast-forwards
-  only when provably safe, and only when you run it. A URL on the command line
-  is the only way `add` reaches the network: no project state can make a
-  command networked. `apply`, `update`, `promote`, and a bare `status` never
-  open a connection, whatever the project holds. The exception is the startup
+  listens on 127.0.0.1 and makes no outbound connection. `data sync` and
+  `update` talk to the data repo's `origin`. They fetch, and they fast-forward
+  only when that is safe. `update --offline` and `update --dry-run` do not
+  fetch. `git fetch` can run a program that the repository's config names, for
+  example `core.sshCommand`. So neither command fetches when the project's own
+  files can select the data repo: a relative binding, a binding that the
+  project's Git tracks, or a data repo inside the project. `update` prints a
+  warning and uses the local copy. `data sync` exits 3. To fetch that
+  repository on purpose, pass its path with `--data`. A URL on the command line is the only way `add`
+  reaches the network. `apply`, `promote`, and a bare `status` never open a
+  connection, whatever the project holds. The exception is the startup
   update check of an interactive Homebrew install. Any command can first run
   `brew outdated` to offer an update, and Homebrew can update its own data
   over the network before it answers. A check is cached for 24 hours, also

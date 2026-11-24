@@ -70,7 +70,7 @@ When the user asks you to improve a shared (data) item:
 
 For Pi extensions, inspect the changed source before promoting and tell the user to run `/reload` or restart Pi after materialization. Never imply that capshelf reviewed, trusted, sandboxed, or dependency-installed the extension.
 
-If `promote` fails with "changed in the data repo since this project last updated" (exit 3), run `capshelf status <item> --diff` to inspect both the installed and committed upstream branches. Use `--diff-view installed` to review local state that a command can replace. Use `--diff-view upstream` to review incoming committed content. For a skill, plugin, or Pi extension in either scope, offer `capshelf update <item> --merge`. It changes only the installed copy and selected lock. A normal `promote <item> -m "why"` is the separate publication step. Review a clean Git merge before publication; Git does not prove semantic correctness. A merge conflict lists paths and writes nothing. **Do not choose `--yes` or `--stale-ok` without user permission.** For a local-scope item, preserve `--local` on review, update, and promote commands.
+If `promote` fails with "changed in the data repo since this project last updated" (exit 3), run `capshelf status <item> --diff` to inspect both the installed and committed upstream branches. Use `--diff-view installed` to review local state that a command can replace. Use `--diff-view upstream` to review incoming committed content. For a skill, plugin, or Pi extension in either scope, offer `capshelf update <item> --merge`. It changes only the installed copy and selected lock. A normal `promote <item> -m "why"` is the separate publication step. Review a clean Git merge before publication; Git does not prove semantic correctness. A merge conflict lists paths and writes nothing. A plain `update` keeps local edits: an edited item reports `kept-edits` or `held`, and `--yes` does not replace it. **Do not choose `--discard-local` or `--stale-ok` without user permission.** For a local-scope item, preserve `--local` on review, update, and promote commands.
 
 To change **metadata** (tags, description, `requires`/`conflicts-with`, or declared `needs`), edit the item's canonical data-repo sidecar (`skills/<name>/.capshelf.yml`, `pi/extensions/<name>/.capshelf.yml`, or the fragment path shown by `capshelf show`) and commit it in the data repo. Metadata is never hashed into item content. Tags, descriptions, and relations are live catalog data and need no project update; needs are lock-pinned, so consuming projects run `capshelf update <item>` to select a changed declaration without reinstalling unchanged content. **Commit the sidecar before returning to project work**: an uncommitted sidecar edit blocks `capshelf update` entirely (dirty data repo) and blocks `add` of that item.
 
@@ -109,17 +109,19 @@ Always check the current surface with `capshelf --help` and `capshelf <verb> --h
 | `add` / `rm` / `apply` / `update` / `revert` | converge the project on its locks |
 | `lock migrate` | one-time conversion of this project's locks to version 5; required before any lock-writing command works on an older project |
 | `share` / `move` / `promote` / `keep-local` | flow content and intent between project and data repo |
-| `data sync [--json]` | explicitly fetch the bound data repo's origin and fast-forward when safe. Run it when the user asks to pick up teammates' changes, then `capshelf status` to see `update_available` |
+| `data sync [--json]` | explicitly fetch the bound data repo's origin and fast-forward when safe. Run it to see teammates' changes before an update, then `capshelf status` to see `update_available`. It exits 3 if the project's own files can select the data repo. If you trust that repository, pass `--data <path>` |
 | `add <url>` / `status --check-upstream` | pull a skill or a whole plugin from a repository outside your shelf, and check tracked repositories for movement. See Remote skills |
 | `get-path` | print the editable path for an item; use `--target claude|codex` for multi-target subagents |
 | `self-update` | update the Homebrew-installed binary (not project pins) |
 | `marketplace ...` | author, validate, sync, and package data-repo Claude/Cowork or Codex plugin catalogs; never installs runtime plugins |
 
-Five surfaces touch the network and no others: the `init` bootstrap clone,
-`data sync`, `self-update`, `capshelf add <url>` (including `--list`), and
-`capshelf status --check-upstream`. A URL on the command line is the only thing
-that makes `add` networked. No project state can make any command networked.
-`apply`, `update`, `rm`, `promote`, and a bare `status` never open a connection,
+Six surfaces touch the network and no others: the `init` bootstrap clone,
+`data sync`, the fetch at the start of `update`, `self-update`,
+`capshelf add <url>` (including `--list`), and `capshelf status
+--check-upstream`. A URL on the command line is the only thing that makes `add`
+networked. `update` does not fetch a data repo that the project's own files can
+select.
+`apply`, `rm`, `promote`, and a bare `status` never open a connection,
 whatever the project holds.
 
 ## Lock version migration

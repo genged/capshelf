@@ -278,7 +278,7 @@ test(
 );
 
 test(
-  "a named update overwrites local drift only with --yes",
+  "a named update overwrites local drift only with --discard-local",
   async () => {
     const { upstream, world, run, installPath } = await installed();
     await appendFile(join(installPath, "SKILL.md"), "\n- local note\n");
@@ -292,8 +292,17 @@ test(
       drifted,
     );
 
-    const accepted = await run(
+    const yesOnly = await run(
       ["update", "skills/pdf", "--yes", "--json"],
+      world.env,
+    );
+    expect(yesOnly.exitCode).toBe(3);
+    expect(await readFile(join(installPath, "SKILL.md"), "utf-8")).toBe(
+      drifted,
+    );
+
+    const accepted = await run(
+      ["update", "skills/pdf", "--yes", "--discard-local", "--json"],
       world.env,
     );
     expect(accepted.exitCode).toBe(0);
