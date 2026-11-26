@@ -190,6 +190,31 @@ command that fetched and swallowed the error exits like one that never tried.
 must record Git, and none of it may be `fetch`, `clone`, or `ls-remote`. A run
 that recorded no Git at all measured nothing, so the test fails on that too.
 
+### The README
+
+`e2e/scenarios/readme.test.ts` runs the shell blocks of `README.md` against
+the compiled executable. It reads the README when it runs. It does not keep a
+copy of the blocks.
+
+- Each scenario runs its blocks in one `bash` session, so `cd` and variables
+  carry from block to block. `HOME` is the world home, so `~/code/my-app`
+  runs as written.
+- A `console` block is a transcript. The test compares the recorded output
+  with the real output line by line. Commit IDs, digests, and the home
+  directory are wildcards. A digest that the README cuts short with `…`
+  matches the full digest.
+- A transcript that the README calls shortened must show its lines in order.
+  The real output can have more lines. Any other transcript must match the
+  whole output.
+- A `bash` block has no recorded output. It must exit 0.
+- Each scenario names the steps it models. The `share` picker becomes a named
+  item, and the edit in `$EDITOR` becomes a script that appends one line.
+
+A separate test fails when a `console` or `bash` block is not run by a
+scenario and is not in the skip list. A skipped block has a reason, for
+example that it needs the network. So a new README block fails the suite
+until a scenario runs it or a reason skips it.
+
 ### Debugging a failure
 
 A failed assertion prints the command, working directory, outcome (exit code,
