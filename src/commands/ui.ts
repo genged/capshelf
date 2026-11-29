@@ -36,6 +36,7 @@ export function registerUi(program: Command): void {
         token,
         dataOverride: globalOpts(cmd).data,
         currentProject,
+        warm: true,
       });
       const url = `${server.url}/?t=${token}`;
 

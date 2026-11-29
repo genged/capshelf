@@ -20,6 +20,7 @@ async function machine(projectCount: number): Promise<{
   api: UiApi;
   dataRepo: string;
   projects: string[];
+  registryPath: string;
 }> {
   const dataRepo = await tempRepo("capshelf-refresh-data-");
   // Each item has its own commit, so a read per commit shows in the count.
@@ -45,7 +46,12 @@ async function machine(projectCount: number): Promise<{
   }
   const registryPath = join(root, "registry.json");
   for (const project of projects) await registerProject(project, registryPath);
-  return { api: createUiApi({ registryPath }), dataRepo, projects };
+  return {
+    api: createUiApi({ registryPath }),
+    dataRepo,
+    projects,
+    registryPath,
+  };
 }
 
 async function refreshAll(
@@ -125,4 +131,58 @@ test(
     ).toBe(head);
   },
   CLI_INTEGRATION_TEST_TIMEOUT_MS * 2,
+);
+
+test(
+  "the warm-up fills the caches and no request gets its answers",
+  async () => {
+    const cold = await machine(1);
+    const warmed = await machine(1);
+    await warmed.api.warm(new AbortController().signal);
+    const project = warmed.projects[0]!;
+    await addSkill(warmed.dataRepo, "one", "# one, changed\n");
+    await commitAll(warmed.dataRepo, "change one");
+    await writeFile(
+      join(project, ".agents", "skills", "three", "SKILL.md"),
+      "# edited in the project\n",
+    );
+    const after = await warmed.api.projectStatus(project, "a");
+    expect(after.shelf?.head).toBe(await git.headSha(warmed.dataRepo));
+    expect(after.snapshot).toBe("1");
+    expect(stateOf(after, "skills/one")).toBe("update_available");
+    expect(stateOf(after, "skills/three")).toBe("drifted_local");
+
+    const again = await machine(1);
+    await again.api.warm(new AbortController().signal);
+    const coldRead = await refreshAll(cold.api, cold.projects, "a");
+    const warmRead = await refreshAll(again.api, again.projects, "a");
+    expect(warmRead.processes).toBeLessThan(coldRead.processes);
+  },
+  CLI_INTEGRATION_TEST_TIMEOUT_MS * 2,
+);
+
+test(
+  "the warm-up stops when it is aborted or a page makes a request",
+  async () => {
+    const { api, projects, registryPath } = await machine(2);
+    const reads = spyOn(gitMeasure, "recordGitRead");
+    try {
+      await api.warm(AbortSignal.abort());
+      expect(reads).not.toHaveBeenCalled();
+      const other = createUiApi({ registryPath });
+      const requests = [
+        { api, request: () => api.projectStatus(projects[0]!) },
+        { api: other, request: () => other.overview() },
+      ];
+      for (const { api: asked, request } of requests) {
+        await request();
+        reads.mockClear();
+        await asked.warm(new AbortController().signal);
+        expect(reads).not.toHaveBeenCalled();
+      }
+    } finally {
+      reads.mockRestore();
+    }
+  },
+  CLI_INTEGRATION_TEST_TIMEOUT_MS,
 );

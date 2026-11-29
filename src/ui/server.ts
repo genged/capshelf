@@ -10,12 +10,14 @@ import { createUiApi } from "./api";
 import type { UiApi, UiContext } from "./api";
 import type { UiError } from "./shared/api-types";
 
-type UiPayload = Awaited<ReturnType<UiApi[keyof UiApi]>>;
+type UiPayload = Awaited<ReturnType<UiApi[Exclude<keyof UiApi, "warm">]>>;
 
 export interface UiServerOptions extends UiContext {
   port?: number;
   token: string;
   concurrency?: number;
+  /** Reads the projects once at the start, to fill the caches. */
+  warm?: boolean;
 }
 
 export interface UiServer {
@@ -120,10 +122,17 @@ export function startUiServer(options: UiServerOptions): UiServer {
     return port;
   }
 
+  const stopWarm = new AbortController();
+  // Warming only saves time, so a failure must not stop the server.
+  if (options.warm === true) {
+    void api.warm(stopWarm.signal).catch(() => undefined);
+  }
+
   return {
     url: `http://${HOSTNAME}:${listeningPort()}`,
     port: listeningPort(),
     async stop() {
+      stopWarm.abort();
       await server.stop(true);
     },
   };

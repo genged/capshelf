@@ -13,6 +13,7 @@ import {
   MEMO_BLOB_LIMIT,
   checkAttrAtCommit,
   contentCommitPathspecs,
+  isNormalRelPath,
   lastTouchingCommitForPaths,
   lastTouchingContentCommit,
   prefetchLastTouchingCommits,
@@ -175,7 +176,11 @@ function itemRelativePath(
   itemRoot: string,
   entry: GitTreeEntry,
 ): string | null {
-  const rel = posix.relative(itemRoot, entry.path);
+  // `relative` also resolves `..`, so only a normal path can skip it.
+  const rel =
+    entry.path.startsWith(`${itemRoot}/`) && isNormalRelPath(entry.path)
+      ? entry.path.slice(itemRoot.length + 1)
+      : posix.relative(itemRoot, entry.path);
   if (!rel || rel.startsWith("..")) return null;
   // Git paths are bytes, not necessarily UTF-8; refuse non-round-tripping paths
   // rather than alias them via replacement characters into machine-dependent
@@ -728,16 +733,20 @@ export async function prefetchPinnedItems(
   const commits = new Set(reads.map((item) => item.commit));
   // The caller can register more paths at `head`, for example the sidecars.
   if (head !== undefined) commits.add(head);
+  // Each registration copies the paths of its commit, so register them at once.
+  const pathspecs = new Map<string, string[]>();
   for (const { kind, name, commit } of reads) {
-    registerBatchReads(
-      memo,
-      dataRepo,
-      commit,
-      itemTreePathspecs(
+    const list = pathspecs.get(commit) ?? [];
+    pathspecs.set(commit, list);
+    list.push(
+      ...itemTreePathspecs(
         gitTreeSource({ repo: dataRepo, kind, name, commit }),
         kind,
       ),
     );
+  }
+  for (const [commit, list] of pathspecs) {
+    registerBatchReads(memo, dataRepo, commit, list);
   }
   await prefetchCommits(dataRepo, commits, memo).catch(() => undefined);
   await prefetchTrees(dataRepo, commits, memo).catch(() => undefined);

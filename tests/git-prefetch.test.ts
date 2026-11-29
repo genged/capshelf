@@ -10,7 +10,12 @@ import {
   prefetchTrees,
 } from "../src/git-prefetch";
 import { GitReadMemo } from "../src/git-read-memo";
-import { currentSourceCommit, readSourceCommits } from "../src/pin";
+import { gitTreeSource } from "../src/item-source";
+import {
+  currentSourceCommit,
+  itemTreeEntriesAtCommit,
+  readSourceCommits,
+} from "../src/pin";
 import {
   CLI_INTEGRATION_TEST_TIMEOUT_MS,
   commitAll,
@@ -304,3 +309,32 @@ test(
   },
   CLI_INTEGRATION_TEST_TIMEOUT_MS,
 );
+
+test("a tree entry that climbs out of its item is never an item file", async () => {
+  const repo = await tempRepo("capshelf-prefetch-climb-");
+  await writeFile(join(repo, "f"), "f");
+  await commitAll(repo, "base");
+  const blob = (await $`git -C ${repo} rev-parse HEAD:f`.text()).trim();
+  const tree = async (mode: string, name: string, id: string) => {
+    const raw = Buffer.concat([
+      Buffer.from(`${mode} ${name}\0`),
+      Buffer.from(id, "hex"),
+    ]);
+    return (
+      await $`git -C ${repo} hash-object -t tree -w --literally --stdin < ${raw}`.text()
+    ).trim();
+  };
+  let id = await tree("100644", "y", blob);
+  for (const name of ["..", "..", "sub", "x", "skills"]) {
+    id = await tree("40000", name, id);
+  }
+  const commit = (
+    await $`git -C ${repo} commit-tree ${id} -m climb`.text()
+  ).trim();
+  const source = gitTreeSource({ repo, kind: "skills", name: "x", commit });
+  const listed = await git.lsTreeEntriesForPathspecs(repo, commit, [
+    git.literalPathspec("skills/x"),
+  ]);
+  expect(listed.map((entry) => entry.path)).toEqual(["skills/x/sub/../../y"]);
+  expect(await itemTreeEntriesAtCommit(source, "skills")).toEqual([]);
+});

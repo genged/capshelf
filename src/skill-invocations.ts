@@ -4,8 +4,8 @@
  * what it found, so a second read parses only the bytes appended since.
  */
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
-import { mkdir, open, readFile, readdir, stat } from "node:fs/promises";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { mkdir, open, readFile, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -258,7 +258,9 @@ async function scanFile(
   path: string,
   previous: FileEntry | undefined,
 ): Promise<FileEntry> {
-  const info = await stat(path);
+  // A project can have thousands of transcripts, and most do not change. One
+  // synchronous `stat` costs much less than one trip to the thread pool.
+  const info = statSync(path);
   if (
     previous !== undefined &&
     previous.ino === info.ino &&
@@ -316,7 +318,7 @@ async function transcriptFiles(dir: string): Promise<string[]> {
     } else if (entry.isDirectory()) {
       const subagents = join(dir, entry.name, "subagents");
       if (!existsSync(subagents)) continue;
-      for (const sub of await readdir(subagents, { withFileTypes: true })) {
+      for (const sub of readdirSync(subagents, { withFileTypes: true })) {
         if (sub.isFile() && sub.name.endsWith(".jsonl")) {
           out.push(`${entry.name}/subagents/${sub.name}`);
         }
@@ -461,6 +463,43 @@ export function createSkillInvocationReader(
 ): SkillInvocationReader {
   const env = options.env ?? process.env;
   const memory = new Map<string, DirCache>();
+  const tails = new Map<string, Promise<void>>();
+
+  async function readDir(name: string, projectsDir: string): Promise<DirCache> {
+    const cachePath = join(skillInvocationCacheDir(env), cacheFileName(name));
+    const previous = memory.get(name) ?? (await loadDiskCache(cachePath));
+    const { cache, changed } = await refreshDir(
+      join(projectsDir, name),
+      previous,
+    );
+    memory.set(name, cache);
+    if (changed && options.persist === "disk") {
+      await saveDiskCache(cachePath, cache);
+    }
+    return cache;
+  }
+
+  /**
+   * A read of a folder waits for the read before it, and then parses only what
+   * is new. So two reads never parse one transcript twice, and each read still
+   * looks at the files after it was asked. Other folders do not wait.
+   */
+  async function readDirInTurn(
+    name: string,
+    projectsDir: string,
+  ): Promise<DirCache> {
+    const before = tails.get(name) ?? Promise.resolve();
+    const run = before.then(() => readDir(name, projectsDir));
+    tails.set(
+      name,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return await run;
+  }
+
   return {
     async read(project) {
       try {
@@ -468,20 +507,9 @@ export function createSkillInvocationReader(
         const roots = projectRoots(project);
         const dirs = await transcriptDirs(projectsDir, roots);
         if (dirs.length === 0) return null;
-        const cacheDir = skillInvocationCacheDir(env);
         const caches: DirCache[] = [];
         for (const name of dirs) {
-          const cachePath = join(cacheDir, cacheFileName(name));
-          const previous = memory.get(name) ?? (await loadDiskCache(cachePath));
-          const { cache, changed } = await refreshDir(
-            join(projectsDir, name),
-            previous,
-          );
-          memory.set(name, cache);
-          caches.push(cache);
-          if (changed && options.persist === "disk") {
-            await saveDiskCache(cachePath, cache);
-          }
+          caches.push(await readDirInTurn(name, projectsDir));
         }
         return summarize(caches, roots);
       } catch {

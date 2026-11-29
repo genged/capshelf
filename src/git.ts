@@ -618,7 +618,7 @@ export function contentCommitPathspecs(relPath: string): string[] {
   ];
 }
 
-interface WalkRequest {
+export interface WalkRequest {
   key: string;
   include: string[];
   exclude: string[];
@@ -644,7 +644,7 @@ function walkRequestOf(
 }
 
 /**
- * One union `log --name-only` walk answers every list only for linear history
+ * One `log --name-only` walk answers every list only for linear history
  * (at a merge `log` follows a parent that can depend on paths), so merges,
  * single-pathspec lists, and overlapping exclusions fall back to per-item `log
  * -1`.
@@ -655,38 +655,33 @@ export async function prefetchLastTouchingCommits(
   pathspecLists: ReadonlyArray<readonly string[]>,
   memo: GitReadMemo,
 ): Promise<void> {
-  const candidates: WalkRequest[] = [];
+  const requests: WalkRequest[] = [];
+  const keys = new Set<string>();
   for (const pathspecs of pathspecLists) {
     if (pathspecs.length < 2) continue;
     const key = gitObjectReadKey(repo, head, [...pathspecs]);
     if (key === undefined || memo.lastTouching.has(key)) continue;
-    if (candidates.some((candidate) => candidate.key === key)) continue;
+    if (keys.has(key)) continue;
+    keys.add(key);
     const request = walkRequestOf(key, pathspecs);
-    if (request !== null) candidates.push(request);
+    if (request !== null) requests.push(request);
   }
-  const overlaps = (paths: readonly string[], other: readonly string[]) =>
-    paths.some((path) =>
-      other.some((root) => isAtOrUnder(path, root) || isAtOrUnder(root, path)),
-    );
-  const requests = candidates.filter((request) =>
-    candidates.every(
-      (other) => other === request || !overlaps(request.include, other.exclude),
-    ),
-  );
   if (requests.length < 2) return;
 
-  const union = [
+  // Git compares each tree entry with every pathspec, so hundreds of them make
+  // the walk slow. Git gets only the top folders. `LogWalkReader` applies the
+  // paths and the exclusions of each list on its own.
+  const folders = [
     ...new Set(
-      requests.flatMap((request) => [
-        ...request.include.map((path) => `:(literal)${path}`),
-        ...request.exclude.map((path) => `:(literal,exclude)${path}`),
-      ]),
+      requests.flatMap((request) =>
+        request.include.map((path) => `:(literal)${path.split("/")[0]!}`),
+      ),
     ),
   ];
   const reader = new LogWalkReader(requests);
   const complete = await sourceReadUntil(
     repo,
-    logWalkArgs(head, union),
+    logWalkArgs(head, folders),
     (chunk) => reader.feed(chunk),
   );
   if (!complete) return;
@@ -715,13 +710,18 @@ export async function prefetchLastTouchingCommits(
   for (const [key, commit] of answers) memo.lastTouching.set(key, commit);
 }
 
-export function logWalkArgs(head: string, union: readonly string[]): string[] {
+export function logWalkArgs(
+  head: string,
+  pathspecs: readonly string[],
+): string[] {
   return [
     "log",
     "-z",
     "--no-renames",
     "--name-only",
     "--root",
+    // With one pathspec, `log.follow` would follow renames.
+    "--no-follow",
     "--no-relative",
     "--no-show-signature",
     // `diff.ignoreSubmodules` and a `.gitmodules` `ignore` setting hide a
@@ -730,7 +730,7 @@ export function logWalkArgs(head: string, union: readonly string[]): string[] {
     "--format=%x00%H",
     head,
     "--",
-    ...union,
+    ...pathspecs,
   ];
 }
 
@@ -739,7 +739,8 @@ export function logWalkArgs(head: string, union: readonly string[]): string[] {
  * is never empty, so an empty field always precedes a commit id.
  */
 export class LogWalkReader {
-  private readonly requests: ReadonlyArray<{ key: string; include: string[] }>;
+  private readonly requests: readonly WalkRequest[];
+  private readonly byInclude = new Map<string, WalkRequest[]>();
   private readonly answers = new Map<string, string>();
   private rest = Buffer.alloc(0);
   private commit: string | undefined;
@@ -752,8 +753,15 @@ export class LogWalkReader {
    */
   private hiddenChange = false;
 
-  constructor(requests: ReadonlyArray<{ key: string; include: string[] }>) {
+  constructor(requests: readonly WalkRequest[]) {
     this.requests = requests;
+    for (const request of requests) {
+      for (const path of request.include) {
+        const list = this.byInclude.get(path) ?? [];
+        this.byInclude.set(path, list);
+        list.push(request);
+      }
+    }
   }
 
   done(): boolean {
@@ -824,12 +832,17 @@ export class LogWalkReader {
     const commit = this.commit;
     if (commit === undefined) return;
     this.names += 1;
-    // The union applies every exclusion, so an excluded path is never listed.
-    for (const request of this.requests) {
-      if (this.answers.has(request.key)) continue;
-      if (request.include.some((root) => isAtOrUnder(field, root))) {
-        this.answers.set(request.key, commit);
+    for (let end = field.indexOf("/"); ; end = field.indexOf("/", end + 1)) {
+      const root = end === -1 ? field : field.slice(0, end);
+      for (const request of this.byInclude.get(root) ?? []) {
+        if (
+          !this.answers.has(request.key) &&
+          !request.exclude.some((path) => isAtOrUnder(field, path))
+        ) {
+          this.answers.set(request.key, commit);
+        }
       }
+      if (end === -1) return;
     }
   }
 }
