@@ -84,8 +84,14 @@ of them are equal. When one differs, it prints the difference and exits 1.
 
 An equal result on this fixture is necessary, not sufficient. A change to a
 Git read also needs a unit test that compares the new read with the old read
-on random inputs. `tests/git-batch-reads.test.ts` and
-`tests/git-history-walk.test.ts` are examples.
+on random inputs. `tests/git-batch-reads.test.ts`,
+`tests/git-prefetch.test.ts`, and `tests/git-history-walk.test.ts` are
+examples.
+
+These tools do not start the web UI. `tests/ui-refresh-reads.test.ts` checks
+that projects with equal pins and clean installs add no Git process to a
+refresh. It also
+checks that the next refresh shows every change.
 
 ## Find the cost: `trace.sh`
 

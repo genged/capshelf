@@ -43,8 +43,8 @@ import {
   statusPorcelainOutsidePath,
   statusPorcelainRecords,
   trackingRef,
-  worktreeCleanSnapshot,
 } from "../src/git";
+import { RepoReads } from "../src/repo-reads";
 import { rejection } from "./cli-fixtures";
 import { initRepo, setTestIdentity } from "./git-fixtures";
 
@@ -118,7 +118,8 @@ describe("git cleanliness helpers", () => {
     await writeFile(join(repo, "skills", "fresh", "SKILL.md"), "fresh\n");
     await writeFile(join(repo, "skills", "clean-x"), "prefix sibling\n");
 
-    const snapshot = await worktreeCleanSnapshot(repo);
+    const reads = new RepoReads();
+    const snapshot = (path: string) => reads.isPathClean(repo, path);
     const paths = [
       "skills/edited",
       "skills/untracked",

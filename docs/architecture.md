@@ -1059,6 +1059,33 @@ whether a pin names the item's latest shelf commit. Route shapes live in
 `src/ui/shared/route.ts`, apart from the Preact hook, so tests import them
 without the DOM types.
 
+The dashboard gives each refresh a new id and sends it with the overview
+request and every status request. Requests with one id share one observation
+of each data repo (`RepoReads` in `src/repo-reads.ts`). The observation holds
+`HEAD`, the changed paths, the binding, and which commits and blobs are
+readable. So all projects of one refresh describe the same shelf state. A
+project with the same pins as another and a clean install adds no Git process.
+Other pins, or extra or edited installed files, can add some. The next refresh
+observes everything again. Each project's own files are read for each status
+request.
+
+The server also keeps answers that cannot change between refreshes
+(`GitReadCache` in the same file):
+
+- Tree listings and filter attributes are kept by full commit id.
+- The last commit of each item is kept for one `HEAD`. It is dropped when the
+  shallow boundary or the grafts file changes.
+- The presence of a commit and the content of a blob are never kept, because
+  `git gc` and disk damage can change them.
+
+`status` and the dashboard read pinned commits in batches
+(`src/git-prefetch.ts`). One process checks every commit. Each further process
+reads one more folder level of all commits, and a tree that two commits share
+is read once. A path with no `.gitattributes` file in its folders has no
+filter. Other paths share one `check-attr` query when their `.gitattributes`
+files are equal. A failed batch keeps nothing. Each row then makes its own
+read and reports its own error.
+
 Projects come from a registry, `$XDG_CONFIG_HOME/capshelf/projects.json`
 (`src/project-registry.ts`), because no project discovery exists on the
 machine otherwise. `init` and `ui` add entries. Nothing removes one.

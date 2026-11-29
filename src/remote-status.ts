@@ -34,7 +34,7 @@ export interface RemoteStatusInput {
   remotes: RemotesLock;
   projectLock: Lock;
   localLock: Lock;
-  claudeTrust: ClaudeTrust;
+  claudeTrust: () => ClaudeTrust;
   ref?: ItemRef;
 }
 
@@ -113,7 +113,7 @@ async function buildRemoteRow(
     source: "remote",
     remote: facts,
     ...(runs !== null && { runs }),
-    ...(kind === "plugins" && { claudeTrust: input.claudeTrust }),
+    ...(kind === "plugins" && { claudeTrust: input.claudeTrust() }),
     kind,
     name,
     entry: synthetic,

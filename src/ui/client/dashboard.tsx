@@ -89,12 +89,21 @@ export function Dashboard(): preact.JSX.Element {
   // Generation counter so a stale reply arriving after a newer refresh cannot
   // overwrite newer data.
   const readGeneration = useRef(0);
+  // The generation that the overview on screen belongs to. The shelf view reads
+  // with it at the start of a refresh, beside the project statuses.
+  const [shownGeneration, setShownGeneration] = useState(0);
+  const shownProject = useRef<string | null>(null);
 
   const loadProject = useCallback(
-    async (path: string, generation: number): Promise<void> => {
+    async (
+      path: string,
+      generation: number,
+      refresh: string,
+    ): Promise<void> => {
       try {
         const data = await apiGet<UiProjectStatus>("/api/project/status", {
           project: path,
+          refresh,
         });
         if (generation !== readGeneration.current) return;
         let changed = new Set<string>();
@@ -148,10 +157,14 @@ export function Dashboard(): preact.JSX.Element {
     readGeneration.current += 1;
     const generation = readGeneration.current;
     setRefreshing(true);
+    // The server shares its data repo reads between requests with one id. It is
+    // new for each refresh and each tab, so a refresh never sees an older read.
+    const refresh = `${Date.now()}-${Math.random()}`;
     try {
-      const next = await apiGet<UiOverview>("/api/overview");
+      const next = await apiGet<UiOverview>("/api/overview", { refresh });
       if (generation !== readGeneration.current) return;
       setOverview(next);
+      setShownGeneration(generation);
       setOverviewError(null);
       const existing = next.projects.filter((project) => project.exists);
       setLoads((previous) => {
@@ -164,8 +177,17 @@ export function Dashboard(): preact.JSX.Element {
       });
       diffCache.current.clear();
       setShelves(null);
+      // The server reads a few projects at a time, so ask for the one on screen
+      // first.
+      const first = shownProject.current ?? next.currentProject;
+      const ordered = [
+        ...existing.filter((project) => project.path === first),
+        ...existing.filter((project) => project.path !== first),
+      ];
       await Promise.all(
-        existing.map((project) => loadProject(project.path, generation)),
+        ordered.map((project) =>
+          loadProject(project.path, generation, refresh),
+        ),
       );
       if (generation !== readGeneration.current) return;
       setRefreshedAt(new Date());
@@ -326,6 +348,7 @@ export function Dashboard(): preact.JSX.Element {
     route.view === "status" && route.project !== null
       ? route.project
       : defaultProject;
+  shownProject.current = selectedPath;
   const selectedLoad =
     selectedPath === null ? null : (loads.get(selectedPath) ?? null);
   const selectedRegistered =
@@ -509,7 +532,7 @@ export function Dashboard(): preact.JSX.Element {
           navigate={navigate}
           statuses={statusByProject}
           pending={pendingProjects}
-          generation={refreshedAt?.getTime() ?? 0}
+          generation={shownGeneration}
         />
       ) : overview !== null && projects.length === 0 ? (
         <main class="page-message">
