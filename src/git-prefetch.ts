@@ -5,7 +5,6 @@
  */
 import {
   batchKey,
-  isAtOrUnder,
   isNormalRelPath,
   runCheckAttr,
   sourceReadBuffer,
@@ -195,15 +194,38 @@ async function loadTrees(
   }
 }
 
+/** The wanted paths by folder name, so one entry costs one lookup. */
+interface WantedPaths {
+  whole: boolean;
+  below: Map<string, WantedPaths>;
+}
+
+function wantedPaths(roots: readonly string[]): WantedPaths {
+  const top: WantedPaths = { whole: false, below: new Map() };
+  for (const root of roots) {
+    let at = top;
+    for (const name of root.split("/")) {
+      let next = at.below.get(name);
+      if (next === undefined) {
+        next = { whole: false, below: new Map() };
+        at.below.set(name, next);
+      }
+      at = next;
+    }
+    at.whole = true;
+  }
+  return top;
+}
+
 /**
- * Lists what `ls-tree -r -t` prints for literal `roots`, in the same order.
- * Returns false when a tree is not loaded. It still visits the other trees, so
- * that one round finds every missing id.
+ * Lists what `ls-tree -r -t` prints for the literal paths in `wanted`, in the
+ * same order. Returns false when a tree is not loaded. It still visits the
+ * other trees, so that one round finds every missing id.
  */
-function listUnderRoots(
+function listWanted(
   treeId: string,
   prefix: string,
-  roots: readonly string[],
+  wanted: WantedPaths,
   lookup: TreeLookup,
   out: GitTreeEntry[],
 ): boolean {
@@ -211,19 +233,14 @@ function listUnderRoots(
   if (entries === undefined) return false;
   let complete = true;
   for (const { name, mode, type, object } of entries) {
+    // Below a wanted path, everything is wanted.
+    const inner = wanted.whole ? wanted : wanted.below.get(name);
+    if (inner === undefined || (!inner.whole && type !== "tree")) continue;
     const path = `${prefix}${name}`;
-    const covered = roots.some((root) => isAtOrUnder(path, root));
-    const inner = covered
-      ? roots
-      : type === "tree"
-        ? roots.filter((root) => isAtOrUnder(root, path))
-        : [];
-    if (!covered && inner.length === 0) continue;
     out.push({ mode, type, object, path });
-    if (type !== "tree") continue;
-    // Below a covered path, everything is selected.
     if (
-      !listUnderRoots(object, `${path}/`, covered ? [path] : inner, lookup, out)
+      type === "tree" &&
+      !listWanted(object, `${path}/`, inner, lookup, out)
     ) {
       complete = false;
     }
@@ -247,16 +264,20 @@ export async function prefetchTrees(
   });
   if (wanted.length < 2) return;
   const done = new Set<string>();
+  const wantedByCommit = new Map(
+    wanted.map((commit) => [
+      commit,
+      wantedPaths(memo.batchPaths.get(batchKey(repo, commit)!)!),
+    ]),
+  );
   await loadTrees(repo, wanted, memo, (lookup) => {
-    for (const commit of wanted) {
+    for (const [commit, paths] of wantedByCommit) {
       if (done.has(commit)) continue;
       const root = memo.rootTrees.get(gitObjectReadKey(repo, commit)!);
       if (root === undefined) continue;
       const key = batchKey(repo, commit)!;
       const entries: GitTreeEntry[] = [];
-      if (
-        listUnderRoots(root, "", memo.batchPaths.get(key)!, lookup, entries)
-      ) {
+      if (listWanted(root, "", paths, lookup, entries)) {
         memo.batchTrees.set(key, entries);
         done.add(commit);
       }

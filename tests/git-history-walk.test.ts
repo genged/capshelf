@@ -269,11 +269,10 @@ test("a long history in many output chunks gives the same answers", async () => 
   const requests = items.map((item) => ({
     key: JSON.stringify([repo, head, git.contentCommitPathspecs(item)]),
     include: [item],
+    exclude: [`${item}/.capshelf.yml`],
   }));
-  const union = lists.flat();
-  const proc = Bun.spawn(["git", "-C", repo, ...git.logWalkArgs(head, union)], {
-    stdout: "pipe",
-  });
+  const args = git.logWalkArgs(head, [git.literalPathspec("skills")]);
+  const proc = Bun.spawn(["git", "-C", repo, ...args], { stdout: "pipe" });
   const output = Buffer.from(await new Response(proc.stdout).arrayBuffer());
   expect(await proc.exited).toBe(0);
   const next = random(5);
@@ -351,7 +350,7 @@ test("a history with a merge commit is not walked", async () => {
   expect(memo.lastTouching.size).toBe(0);
 });
 
-test("a list under another list's exclusion is not walked", async () => {
+test("one list's exclusion does not hide a path from another list", async () => {
   const { repo, heads } = await randomHistory(12);
   const head = heads[24]!;
   const memo = new GitReadMemo();
@@ -359,18 +358,52 @@ test("a list under another list's exclusion is not walked", async () => {
     git.literalPathspec("skills/a/.capshelf.yml"),
     git.literalPathspec("skills/ab"),
   ];
-  await git.prefetchLastTouchingCommits(
-    repo,
-    head,
-    [
-      git.contentCommitPathspecs("skills/a"),
-      sidecar,
-      git.contentCommitPathspecs("skills/a-b"),
-    ],
-    memo,
-  );
-  expect(memo.lastTouching.has(JSON.stringify([repo, head, sidecar]))).toBe(
-    false,
-  );
-  expect(memo.lastTouching.size).toBe(2);
+  const lists = [
+    git.contentCommitPathspecs("skills/a"),
+    sidecar,
+    git.contentCommitPathspecs("skills/a-b"),
+  ];
+  await git.prefetchLastTouchingCommits(repo, head, lists, memo);
+  for (const pathspecs of lists) {
+    const key = JSON.stringify([repo, head, pathspecs]);
+    expect({ pathspecs, answer: memo.lastTouching.get(key) }).toEqual({
+      pathspecs,
+      answer: await direct(repo, head, pathspecs),
+    });
+  }
+});
+
+// All lists are in one folder, so Git gets one pathspec. That is the only case
+// where `log.follow` applies.
+test("a walk with one folder ignores log.follow", async () => {
+  const repo = await tempRepo("capshelf-walk-follow-");
+  const text = "enough shared text to look like a rename\n".repeat(5);
+  for (const name of ["old", "other"]) {
+    await mkdir(join(repo, name), { recursive: true });
+    await writeFile(join(repo, name, "f"), `${name}\n${text}`);
+  }
+  await $`git -C ${repo} add -A`.quiet();
+  await $`git -C ${repo} commit -qm add`.quiet();
+  await mkdir(join(repo, "top"), { recursive: true });
+  await $`git -C ${repo} mv old top/one`.quiet();
+  await $`git -C ${repo} mv other top/two`.quiet();
+  await $`git -C ${repo} commit -qm move`.quiet();
+  await $`git -C ${repo} config log.follow true`.quiet();
+  const head = (await $`git -C ${repo} rev-parse HEAD`.text()).trim();
+  const args = git.logWalkArgs(head, [git.literalPathspec("top/one/f")]);
+  const out = await $`git -C ${repo} ${args}`.text();
+  expect(out).toContain(head);
+  expect(out).not.toContain("old/f");
+  const lists = [
+    git.contentCommitPathspecs("top/one"),
+    git.contentCommitPathspecs("top/two"),
+    git.contentCommitPathspecs("top/never"),
+  ];
+  const memo = new GitReadMemo();
+  await git.prefetchLastTouchingCommits(repo, head, lists, memo);
+  expect(
+    lists.map((list) =>
+      memo.lastTouching.get(JSON.stringify([repo, head, list])),
+    ),
+  ).toEqual([head, head, null]);
 });

@@ -14,7 +14,7 @@ import {
   sourceReadText,
   sourceVisibleFilesUnderPath,
 } from "../git";
-import { installedPath, parseLockKey } from "../installed";
+import { installedPathForDisplay, parseLockKey } from "../installed";
 import { findMasterItemByRef, parseItemRef } from "../item-ref";
 import type { ItemRef } from "../item-ref";
 import { entryIdentity, LOCK_VERSION, loadLocalLock, loadLock } from "../lock";
@@ -110,6 +110,16 @@ const SHARED_READS = 4;
 
 class UiReads extends RepoReads {
   readonly facts = new OncePerKey<UiShelfFacts>();
+
+  /**
+   * Starts the reads that every status needs, so that they run beside each
+   * other and before the reports use the one thread. A failure is not kept, so
+   * the read that needs the answer reports it.
+   */
+  start(dataRepo: string): void {
+    void this.objectsDirectory(dataRepo).catch(() => undefined);
+    void shelfFacts(dataRepo, this).catch(() => undefined);
+  }
 }
 
 const REVISION_COUNT = 30;
@@ -122,6 +132,13 @@ export interface UiApi {
    * call makes its own observation.
    */
   overview(refresh?: string): Promise<UiOverview>;
+  /**
+   * Fills the caches that outlive a refresh while the browser starts. It keeps
+   * no status, so a request never gets an answer from before it arrived. It
+   * stops before the next project when a page asks for the overview or a
+   * status, or when `stop` is aborted.
+   */
+  warm(stop: AbortSignal): Promise<void>;
   projectStatus(path: string, refresh?: string): Promise<UiProjectStatus>;
   projectDiff(
     path: string,
@@ -160,6 +177,7 @@ export function createUiApi(ctx: UiContext): UiApi {
   const skillInvocations = createSkillInvocationReader({ persist: "memory" });
   const gitCache = new GitReadCache();
   const sharedReads = new Map<string, UiReads>();
+  let pageRequested = false;
 
   function readsFor(refresh?: string): UiReads {
     if (refresh === undefined) return new UiReads(gitCache);
@@ -228,13 +246,12 @@ export function createUiApi(ctx: UiContext): UiApi {
     return out;
   }
 
-  async function loadProject(
+  async function readProject(
     path: string,
     reads: UiReads,
   ): Promise<{
     registered: UiRegisteredProject;
     state: LoadedProject;
-    snapshot: string;
     report: StatusReport;
   }> {
     const registered = await requireRegistered(path);
@@ -271,6 +288,20 @@ export function createUiApi(ctx: UiContext): UiApi {
       dataRepo,
       rows: report.rows,
     };
+    return { registered, state, report };
+  }
+
+  async function loadProject(
+    path: string,
+    reads: UiReads,
+  ): Promise<{
+    registered: UiRegisteredProject;
+    state: LoadedProject;
+    snapshot: string;
+    report: StatusReport;
+  }> {
+    const { registered, state, report } = await readProject(path, reads);
+    const project = state.project;
     loaded.set(project, state);
     nextSnapshot += 1;
     const snapshot = String(nextSnapshot);
@@ -286,10 +317,14 @@ export function createUiApi(ctx: UiContext): UiApi {
 
   return {
     async overview(refresh?: string): Promise<UiOverview> {
+      pageRequested = true;
       const projects = await registeredProjects();
       const shelves = new Map<string, UiShelfRef>();
-      for (const bound of await boundShelves(readsFor(refresh))) {
+      const reads = readsFor(refresh);
+      for (const bound of await boundShelves(reads)) {
         if (bound.dataRepo === null || shelves.has(bound.dataRepo)) continue;
+        // Without an id, no status request can use these reads.
+        if (refresh !== undefined) reads.start(bound.dataRepo);
         shelves.set(bound.dataRepo, {
           dataRepo: bound.dataRepo,
           display: homeRelative(bound.dataRepo),
@@ -309,10 +344,25 @@ export function createUiApi(ctx: UiContext): UiApi {
       };
     },
 
+    async warm(stop: AbortSignal): Promise<void> {
+      const projects = (await registeredProjects())
+        .filter((project) => project.exists)
+        .map((project) => project.path);
+      const current = projects.filter((path) => path === ctx.currentProject);
+      const others = projects.filter((path) => path !== ctx.currentProject);
+      const reads = readsFor();
+      for (const path of [...current, ...others]) {
+        if (pageRequested || stop.aborted) return;
+        // The request for this project reads again and reports the error.
+        await readProject(path, reads).catch(() => undefined);
+      }
+    },
+
     async projectStatus(
       path: string,
       refresh?: string,
     ): Promise<UiProjectStatus> {
+      pageRequested = true;
       const reads = readsFor(refresh);
       const { registered, state, snapshot, report } = await loadProject(
         path,
@@ -628,12 +678,7 @@ function toUiItem(
   dataRepo: string | null,
   dataOverride: string | undefined,
 ): UiItem {
-  let installed: string | null = null;
-  try {
-    installed = relative(project, installedPath(project, row.kind, row.name));
-  } catch {
-    installed = null;
-  }
+  const installed = installedPathForDisplay(project, row.kind, row.name);
   // An up-to-date row shadowed for a harness is hidden, not stale.
   const hidden =
     row.state === "ok" || row.state === "kept-local"
@@ -661,7 +706,7 @@ function toUiItem(
       dataRepo,
     }),
     diffViews: statusDiffViews(row.state),
-    installedPath: installed,
+    installedPath: installed === null ? null : relative(project, installed),
   };
 }
 

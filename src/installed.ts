@@ -127,6 +127,36 @@ export function installedPath(
   return dst;
 }
 
+/**
+ * The path that `installedPath` returns, without its symlink checks, or null
+ * for an item with more than one output. It is for text on a screen only. A
+ * caller that opens, lists, or changes the path must use `installedPath`.
+ */
+export function installedPathForDisplay(
+  project: string,
+  kind: ItemKind,
+  name: string,
+  mode: InstallMode = detectInstallMode(project),
+): string | null {
+  switch (kind) {
+    case "skills":
+    case "plugins":
+      return join(installBaseDir(project, mode), "skills", name);
+    case "pi-extensions":
+      return join(piDir(project), "extensions", name);
+    case "subagents":
+      return null;
+    case "settings":
+      return join(claudeDir(project), "settings.json");
+    case "mcp":
+      return join(project, ".mcp.json");
+    case "codex-config":
+      return join(codexProjectConfigDir(project), "config.toml");
+    default:
+      return assertNever(kind);
+  }
+}
+
 export function claudeSkillPath(project: string, name: string): string {
   return join(claudeDir(project), "skills", name);
 }

@@ -115,7 +115,13 @@ bun tools/perf/walk-bench.ts 20000 10
 and compares the walk with one `git log -1` per item. In the first history,
 every item changes in the newest commits, so the walk stops early. In the
 second, items change only in the first commit. The walk must fill every answer
-in both, and it must not be slower than the separate calls.
+in both, and it must not be slower than the separate calls. Run it with a
+large item count too, for example `20000 100`. The cost of one Git process can
+grow with its number of pathspecs, and a process count does not show that.
+
+Measure a large project before you report a result, for example with
+`SKILLS=250`. A cost that grows with the square of the item count does not show
+in the default shape.
 
 ## Disk use
 

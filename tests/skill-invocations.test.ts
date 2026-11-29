@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import {
   appendFile,
@@ -141,6 +141,39 @@ describe("skill invocations from Claude Code transcripts", () => {
       byAgent: 1,
       byUser: 1,
     });
+  });
+
+  test("overlapping reads parse a transcript once, and a later read sees new lines", async () => {
+    const { env, project, dir } = await fixture();
+    const path = join(dir, "s.jsonl");
+    await writeFile(
+      path,
+      `${agentLine(project, "2026-01-01T00:00:00Z", "review", "id-1")}\n`,
+    );
+    const reader = createSkillInvocationReader({ env, persist: "memory" });
+    const parse = spyOn(JSON, "parse");
+    let single: number;
+    try {
+      await createSkillInvocationReader({ env, persist: "memory" }).read(
+        project,
+      );
+      single = parse.mock.calls.length;
+      parse.mockClear();
+      const first = reader.read(project);
+      const second = reader.read(project);
+      for (const facts of [await first, await second]) {
+        expect(invocationsForSkill(facts!, "review").count).toBe(1);
+      }
+      expect(parse.mock.calls.length).toBe(single);
+    } finally {
+      parse.mockRestore();
+    }
+    await appendFile(
+      path,
+      `${agentLine(project, "2026-01-02T00:00:00Z", "review", "id-2")}\n`,
+    );
+    const later = await reader.read(project);
+    expect(invocationsForSkill(later!, "review").count).toBe(2);
   });
 
   test("ignores records that only quote a command or a skill call", async () => {
