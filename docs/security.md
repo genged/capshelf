@@ -48,7 +48,8 @@ sends no CORS headers and marks every response `no-store`. It reads the
 project registry, each project's manifest, locks, and managed files, and the
 data repo. It also reads the Claude Code transcripts for each project, to show
 skill invocation counts, and keeps what it found in memory. It runs Git read
-queries in the data repo, including `git status`. It writes no file, and that
+queries in the data repo, including `git status`. The first of these reads run
+when the command starts, before a page asks for them. It writes no file, and that
 includes the skill invocation cache. The dashboard shows item text from the data repo. The page
 renders that text as text, not as HTML. The `Content-Security-Policy` header
 allows script from the server only. See [the web UI](cli.md#the-web-ui) for

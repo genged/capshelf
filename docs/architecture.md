@@ -1078,6 +1078,21 @@ The server also keeps answers that cannot change between refreshes
 - The presence of a commit and the content of a blob are never kept, because
   `git gc` and disk damage can change them.
 
+The server builds every report on one thread. Reports that run together all
+finish late. So the client reads the project on screen alone first, and then
+the others. The overview request starts the shared Git reads, so they run
+beside each other before the reports need them.
+
+When `capshelf ui` starts, it also reads the projects once while the browser
+opens. This fills the kept answers and the parsed transcripts. It keeps no
+status, so each request still makes its own observation. It stops before the
+next project when a page makes its first request.
+
+The last commit of each item comes from one `git log` walk. Git gets only the
+top folders of the items, because hundreds of pathspecs make the walk slow.
+capshelf applies the paths and the exclusions of each item to the listed
+files.
+
 `status` and the dashboard read pinned commits in batches
 (`src/git-prefetch.ts`). One process checks every commit. Each further process
 reads one more folder level of all commits, and a tree that two commits share

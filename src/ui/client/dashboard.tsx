@@ -177,17 +177,17 @@ export function Dashboard(): preact.JSX.Element {
       });
       diffCache.current.clear();
       setShelves(null);
-      // The server reads a few projects at a time, so ask for the one on screen
-      // first.
-      const first = shownProject.current ?? next.currentProject;
-      const ordered = [
-        ...existing.filter((project) => project.path === first),
-        ...existing.filter((project) => project.path !== first),
-      ];
+      // The server builds every report on one thread. Reports that run
+      // together all finish late, so the project on screen is read alone first.
+      const shown = shownProject.current ?? next.currentProject;
+      const first =
+        existing.find((project) => project.path === shown) ?? existing[0];
+      if (first) await loadProject(first.path, generation, refresh);
+      if (generation !== readGeneration.current) return;
       await Promise.all(
-        ordered.map((project) =>
-          loadProject(project.path, generation, refresh),
-        ),
+        existing
+          .filter((project) => project !== first)
+          .map((project) => loadProject(project.path, generation, refresh)),
       );
       if (generation !== readGeneration.current) return;
       setRefreshedAt(new Date());
