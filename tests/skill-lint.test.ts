@@ -211,6 +211,44 @@ describe("lintSkill", () => {
     expect(stepStatus(["### 1. Build", "x", "### 2. Ship", "y"])).toBe("pass");
   });
 
+  const stepCheck = (body: string[]): LintCheck =>
+    check(
+      lintSkill(
+        input({ skillMd: skill(["name: deploy", "description: d"], body) }),
+      ),
+      "steps",
+    );
+
+  test("steps: blank lines between items keep one list", () => {
+    const loose = stepCheck([
+      "1. Build it.",
+      "",
+      "2. Test it.",
+      "",
+      "3. Ship it.",
+    ]);
+    expect(loose.status).toBe("pass");
+    expect(loose.message).toContain("3 numbered steps");
+  });
+
+  test("steps: an indented fence after a blank line keeps one list", () => {
+    const fenced = stepCheck([
+      "1. Build it.",
+      "",
+      "   ```bash",
+      "   make build",
+      "   ```",
+      "",
+      "2. Ship it.",
+      "",
+      "   ```bash",
+      "   make ship",
+      "   ```",
+    ]);
+    expect(fenced.status).toBe("pass");
+    expect(fenced.message).toContain("2 numbered steps");
+  });
+
   test("error recovery needs a section with a failure table and real fixes", () => {
     const recovery = (body: string[]): LintCheck =>
       check(

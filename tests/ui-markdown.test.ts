@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  parseBlocks,
   parseInlines,
   parseMarkdown,
   safeHref,
@@ -18,6 +19,71 @@ describe("splitFrontmatter", () => {
   test("an unclosed block is body text", () => {
     const text = "---\nname: x\n# Title\n";
     expect(splitFrontmatter(text)).toEqual({ frontmatter: null, body: text });
+  });
+});
+
+describe("parseBlocks lists", () => {
+  const lists = (lines: string[]) =>
+    parseBlocks(lines.join("\n")).filter((block) => block.type === "list");
+
+  test("blank lines between items keep one ordered list", () => {
+    const found = lists(["1. a", "", "2. b", "", "", "3. c"]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ ordered: true });
+    expect(found[0]?.type === "list" && found[0].items).toHaveLength(3);
+  });
+
+  test("blank lines between items keep one unordered list", () => {
+    const found = lists(["- a", "", "- b", "", "- c"]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ ordered: false });
+    expect(found[0]?.type === "list" && found[0].items).toHaveLength(3);
+  });
+
+  test("an indented fence after a blank line stays inside the item", () => {
+    const blocks = parseBlocks(
+      [
+        "1. a",
+        "",
+        "   ```bash",
+        "   make a",
+        "   ```",
+        "",
+        "2. b",
+        "",
+        "   ```bash",
+        "   make b",
+        "   ```",
+      ].join("\n"),
+    );
+    const found = blocks.filter((block) => block.type === "list");
+    expect(found).toHaveLength(1);
+    const items = (found[0]?.type === "list" && found[0].items) || [];
+    expect(items).toHaveLength(2);
+    expect(JSON.stringify(items[0])).toContain("make a");
+    expect(JSON.stringify(items[1])).toContain("make b");
+  });
+
+  test("an indented item of the other type nests in the current item", () => {
+    const found = lists(["1. a", "", "   - x", "", "2. b"]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ ordered: true });
+    const items = (found[0]?.type === "list" && found[0].items) || [];
+    expect(items).toHaveLength(2);
+    expect(JSON.stringify(items[0])).toContain("x");
+  });
+
+  test("a blank line then the other list type ends the list", () => {
+    expect(lists(["1. a", "", "- b"])).toHaveLength(2);
+  });
+
+  test("a blank line then a non-indented paragraph ends the list", () => {
+    const blocks = parseBlocks(["1. a", "", "text", "", "2. b"].join("\n"));
+    expect(blocks.map((block) => block.type)).toEqual([
+      "list",
+      "paragraph",
+      "list",
+    ]);
   });
 });
 
