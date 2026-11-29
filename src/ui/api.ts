@@ -10,9 +10,6 @@ import { listBundles, memberRef } from "../bundles";
 import { NotFoundError, PreconditionError } from "../errors";
 import {
   currentBranch,
-  headSha,
-  isRepoClean,
-  originRemoteUrl,
   sourceRead,
   sourceReadText,
   sourceVisibleFilesUnderPath,
@@ -42,7 +39,8 @@ import {
   normalizePath,
   shellArg,
 } from "../paths";
-import { currentSourceCommit } from "../pin";
+import { currentSourceCommit, readSourceCommits } from "../pin";
+import { GitReadCache, OncePerKey, RepoReads } from "../repo-reads";
 import { loadProjectRegistry } from "../project-registry";
 import { createSkillInvocationReader } from "../skill-invocations";
 import {
@@ -107,12 +105,24 @@ interface LoadedProject {
  */
 const SNAPSHOTS_PER_PROJECT = 4;
 
+/** Two tabs can refresh at the same time, so more than one read is kept. */
+const SHARED_READS = 4;
+
+class UiReads extends RepoReads {
+  readonly facts = new OncePerKey<UiShelfFacts>();
+}
+
 const REVISION_COUNT = 30;
 const REVISION_FORMAT = "%H%x1f%h%x1f%s%x1f%an%x1f%aI";
 
 export interface UiApi {
-  overview(): Promise<UiOverview>;
-  projectStatus(path: string): Promise<UiProjectStatus>;
+  /**
+   * Calls that name one `refresh` share one observation of each data repo, so
+   * every project of a refresh describes the same shelf state. Without it, a
+   * call makes its own observation.
+   */
+  overview(refresh?: string): Promise<UiOverview>;
+  projectStatus(path: string, refresh?: string): Promise<UiProjectStatus>;
   projectDiff(
     path: string,
     itemId: string,
@@ -148,6 +158,21 @@ export function createUiApi(ctx: UiContext): UiApi {
   let nextSnapshot = 0;
   // The UI writes no file, so it keeps the parsed transcripts in memory.
   const skillInvocations = createSkillInvocationReader({ persist: "memory" });
+  const gitCache = new GitReadCache();
+  const sharedReads = new Map<string, UiReads>();
+
+  function readsFor(refresh?: string): UiReads {
+    if (refresh === undefined) return new UiReads(gitCache);
+    const kept = sharedReads.get(refresh);
+    if (kept) return kept;
+    const reads = new UiReads(gitCache);
+    sharedReads.set(refresh, reads);
+    for (const old of sharedReads.keys()) {
+      if (sharedReads.size <= SHARED_READS) break;
+      sharedReads.delete(old);
+    }
+    return reads;
+  }
 
   async function registeredProjects(): Promise<UiRegisteredProject[]> {
     const registry = await loadProjectRegistry(ctx.registryPath);
@@ -178,9 +203,9 @@ export function createUiApi(ctx: UiContext): UiApi {
     return found;
   }
 
-  async function boundShelves(): Promise<
-    Array<{ project: UiRegisteredProject; dataRepo: string | null }>
-  > {
+  async function boundShelves(
+    reads: UiReads,
+  ): Promise<Array<{ project: UiRegisteredProject; dataRepo: string | null }>> {
     const out: Array<{
       project: UiRegisteredProject;
       dataRepo: string | null;
@@ -193,6 +218,7 @@ export function createUiApi(ctx: UiContext): UiApi {
           override: dataOverride,
           manifest: await loadManifest(project.path),
           project: project.path,
+          reads,
         });
       } catch {
         dataRepo = null;
@@ -202,7 +228,10 @@ export function createUiApi(ctx: UiContext): UiApi {
     return out;
   }
 
-  async function loadProject(path: string): Promise<{
+  async function loadProject(
+    path: string,
+    reads: UiReads,
+  ): Promise<{
     registered: UiRegisteredProject;
     state: LoadedProject;
     snapshot: string;
@@ -221,6 +250,7 @@ export function createUiApi(ctx: UiContext): UiApi {
       override: dataOverride,
       manifest,
       project,
+      reads,
     });
     const report = await buildStatusReport({
       project,
@@ -230,6 +260,7 @@ export function createUiApi(ctx: UiContext): UiApi {
       remotes,
       dataRepo,
       skillInvocations,
+      reads,
     });
     const state: LoadedProject = {
       project,
@@ -243,21 +274,21 @@ export function createUiApi(ctx: UiContext): UiApi {
     loaded.set(project, state);
     nextSnapshot += 1;
     const snapshot = String(nextSnapshot);
-    const reads = snapshots.get(project) ?? new Map<string, LoadedProject>();
-    snapshots.set(project, reads);
-    reads.set(snapshot, state);
-    for (const old of reads.keys()) {
-      if (reads.size <= SNAPSHOTS_PER_PROJECT) break;
-      reads.delete(old);
+    const kept = snapshots.get(project) ?? new Map<string, LoadedProject>();
+    snapshots.set(project, kept);
+    kept.set(snapshot, state);
+    for (const old of kept.keys()) {
+      if (kept.size <= SNAPSHOTS_PER_PROJECT) break;
+      kept.delete(old);
     }
     return { registered, state, snapshot, report };
   }
 
   return {
-    async overview(): Promise<UiOverview> {
+    async overview(refresh?: string): Promise<UiOverview> {
       const projects = await registeredProjects();
       const shelves = new Map<string, UiShelfRef>();
-      for (const bound of await boundShelves()) {
+      for (const bound of await boundShelves(readsFor(refresh))) {
         if (bound.dataRepo === null || shelves.has(bound.dataRepo)) continue;
         shelves.set(bound.dataRepo, {
           dataRepo: bound.dataRepo,
@@ -278,8 +309,15 @@ export function createUiApi(ctx: UiContext): UiApi {
       };
     },
 
-    async projectStatus(path: string): Promise<UiProjectStatus> {
-      const { registered, state, snapshot, report } = await loadProject(path);
+    async projectStatus(
+      path: string,
+      refresh?: string,
+    ): Promise<UiProjectStatus> {
+      const reads = readsFor(refresh);
+      const { registered, state, snapshot, report } = await loadProject(
+        path,
+        reads,
+      );
       const { project, manifest, projectLock, localLock, dataRepo } = state;
 
       const notices: UiNotice[] = [];
@@ -311,7 +349,7 @@ export function createUiApi(ctx: UiContext): UiApi {
         externalClaudePlugins: report.externalClaudePlugins,
         externalUserSkills: report.externalUserSkills,
         personalClaudeExternal: report.personalClaudeExternal,
-        shelf: dataRepo === null ? null : await shelfFacts(dataRepo),
+        shelf: dataRepo === null ? null : await shelfFacts(dataRepo, reads),
         notices,
         snapshot,
         generatedAt: new Date().toISOString(),
@@ -326,7 +364,7 @@ export function createUiApi(ctx: UiContext): UiApi {
     ): Promise<UiDiffResponse> {
       const state =
         snapshot === undefined
-          ? (loaded.get(path) ?? (await loadProject(path)).state)
+          ? (loaded.get(path) ?? (await loadProject(path, readsFor())).state)
           : snapshots.get(path)?.get(snapshot);
       if (state === undefined) {
         throw new NotFoundError(
@@ -340,6 +378,10 @@ export function createUiApi(ctx: UiContext): UiApi {
       if (!statusDiffViews(row.state).includes(view)) {
         return { item: id, view, diff: null };
       }
+      const memo =
+        state.dataRepo === null
+          ? undefined
+          : await readsFor().memo(state.dataRepo);
       const diff = await buildStatusDiff({
         project: state.project,
         dataRepo: state.dataRepo,
@@ -347,12 +389,14 @@ export function createUiApi(ctx: UiContext): UiApi {
         lock: row.scope === "local" ? state.localLock : state.projectLock,
         row,
         view,
+        memo,
       });
       return { item: id, view, diff };
     },
 
     async shelf(dataRepo: string): Promise<UiShelf> {
-      const bound = await boundShelves();
+      const reads = readsFor();
+      const bound = await boundShelves(reads);
       const projects = bound
         .filter((entry) => entry.dataRepo === dataRepo)
         .map((entry) => entry.project);
@@ -365,13 +409,11 @@ export function createUiApi(ctx: UiContext): UiApi {
       const usage = await usageByRef(projects);
 
       const masterItems = await listMasterItems(dataRepo);
-      const commits = new Map<string, string | null>();
+      const commits = await shelfSourceCommits(dataRepo, masterItems, reads);
       const items: UiShelfItem[] = [];
       for (const item of masterItems) {
         const meta = await loadDataItemMetadata(item);
         warnings.push(...meta.warnings);
-        const commit = await sourceCommitOrNull(dataRepo, item.kind, item.name);
-        commits.set(`${item.kind}/${item.name}`, commit);
         items.push({
           ref: `${item.kind}/${item.name}`,
           kind: item.kind,
@@ -385,10 +427,7 @@ export function createUiApi(ctx: UiContext): UiApi {
           usage: [],
         });
       }
-      const revisions = await revisionDetails(
-        dataRepo,
-        [...commits.values()].filter((sha): sha is string => sha !== null),
-      );
+      const revisions = await revisionDetails(dataRepo, [...commits.values()]);
       for (const item of items) {
         const sha = commits.get(item.ref) ?? null;
         item.lastCommit = sha === null ? null : (revisions.get(sha) ?? null);
@@ -439,7 +478,7 @@ export function createUiApi(ctx: UiContext): UiApi {
       return {
         dataRepo,
         display: homeRelative(dataRepo),
-        facts: await shelfFacts(dataRepo),
+        facts: await shelfFacts(dataRepo, reads),
         items,
         bundles,
         warnings: [...new Set(warnings)],
@@ -453,7 +492,7 @@ export function createUiApi(ctx: UiContext): UiApi {
       refText: string,
       file: string | undefined,
     ): Promise<UiShelfItemDetail> {
-      const bound = await boundShelves();
+      const bound = await boundShelves(readsFor());
       const projects = bound
         .filter((entry) => entry.dataRepo === dataRepo)
         .map((entry) => entry.project);
@@ -669,30 +708,55 @@ function legacyLockNotice(
   };
 }
 
-async function shelfFacts(dataRepo: string): Promise<UiShelfFacts> {
-  let head = "";
-  try {
-    head = await headSha(dataRepo);
-  } catch {
-    head = "";
-  }
-  return {
-    dataRepo,
-    display: homeRelative(dataRepo),
-    head,
-    headShort: head.slice(0, 7),
-    branch: await currentBranch(dataRepo),
-    origin: (await originRemoteUrl(dataRepo))?.trim() ?? null,
-    clean: await isRepoClean(dataRepo),
-    revisions: head === "" ? [] : await recentRevisions(dataRepo),
-  };
+async function shelfFacts(
+  dataRepo: string,
+  reads: UiReads,
+): Promise<UiShelfFacts> {
+  return await reads.facts.get(dataRepo, async () => {
+    const head = (await reads.head(dataRepo)) ?? "";
+    const [branch, origin, clean, revisions] = await Promise.all([
+      currentBranch(dataRepo),
+      reads.originRemoteUrl(dataRepo),
+      reads.isRepoClean(dataRepo),
+      head === "" ? [] : recentRevisions(dataRepo, head),
+    ]);
+    return {
+      dataRepo,
+      display: homeRelative(dataRepo),
+      head,
+      headShort: head.slice(0, 7),
+      branch,
+      origin: origin?.trim() ?? null,
+      clean,
+      revisions,
+    };
+  });
 }
 
-async function recentRevisions(dataRepo: string): Promise<UiRevision[]> {
+async function shelfSourceCommits(
+  dataRepo: string,
+  items: readonly MasterItem[],
+  reads: UiReads,
+): Promise<Map<string, string>> {
+  const head = await reads.head(dataRepo);
+  if (head === undefined) return new Map();
+  const memo = await reads.memo(dataRepo);
+  let commits = new Map<string, string>();
+  await reads.prefetch(dataRepo, async () => {
+    commits = await readSourceCommits(dataRepo, head, items, memo);
+  });
+  return commits;
+}
+
+async function recentRevisions(
+  dataRepo: string,
+  head: string,
+): Promise<UiRevision[]> {
   const result = await sourceRead(dataRepo, [
     "log",
     `-n${REVISION_COUNT}`,
     `--format=${REVISION_FORMAT}`,
+    head,
   ]);
   if (result.exitCode !== 0) return [];
   return parseRevisions(result.stdout.toString("utf-8"));

@@ -7,10 +7,10 @@ import {
   PRODUCT_NAME,
 } from "./identity";
 import { DataRepoNotConfiguredError } from "./errors";
-import { isGitRepo } from "./git";
 import { loadLocalConfig } from "./local-config";
 import type { Manifest } from "./manifest";
 import { normalizePath } from "./paths";
+import { RepoReads } from "./repo-reads";
 import { verifyDataRepoUpstream } from "./upstream-check";
 
 // Lives here, not in paths.ts, because it depends on
@@ -21,6 +21,8 @@ interface ResolveOpts {
   override?: string;
   manifest?: Manifest | null;
   project?: string;
+  /** Shares the Git reads of one observation. Omitted, each call reads. */
+  reads?: RepoReads;
 }
 
 interface DataRepoCandidate {
@@ -60,9 +62,12 @@ async function candidateDataRepo(
 async function resolveOptional(opts: ResolveOpts): Promise<string | null> {
   const candidate = await candidateDataRepo(opts);
   if (candidate === null) return null;
-  if (existsSync(candidate.path) && (await isGitRepo(candidate.path))) {
+  const reads = opts.reads ?? new RepoReads();
+  if (existsSync(candidate.path) && (await reads.isGitRepo(candidate.path))) {
     if (opts.manifest) {
-      await verifyDataRepoUpstream(candidate.path, opts.manifest);
+      await verifyDataRepoUpstream(candidate.path, opts.manifest, (repo) =>
+        reads.originRemoteUrl(repo),
+      );
     }
     return candidate.path;
   }

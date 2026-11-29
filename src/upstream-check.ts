@@ -24,11 +24,12 @@ export function normalizedManifestUpstream(manifest: Manifest): string | null {
 export async function verifyDataRepoUpstream(
   dataRepo: string,
   manifest: Manifest,
+  readOrigin: (repo: string) => Promise<string | null> = originRemoteUrl,
 ): Promise<void> {
   const upstream = normalizedManifestUpstream(manifest);
   if (!upstream) return;
 
-  const origin = await originRemoteUrl(dataRepo);
+  const origin = await readOrigin(dataRepo);
   if (origin === null) {
     throw new UpstreamVerificationError(
       `data repo at ${dataRepo} has no \`origin\` remote configured.\n` +

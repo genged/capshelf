@@ -17,6 +17,7 @@ import {
   headSha,
   literalPathspec,
   lsTreeEntriesForPathspecs,
+  registerBatchReads,
 } from "./git";
 import type { GitReadMemo } from "./git-read-memo";
 import { isItemKind, itemRepoRelPath } from "./master";
@@ -215,6 +216,25 @@ export async function loadCommittedItemNeeds(
     return emptyMetadata();
   }
   return committedItemNeedsFromSidecar(item, sidecars);
+}
+
+/** Lets the batched listing at `commit` answer `committedSidecarsAtCommit`. */
+export function registerSidecarReads(
+  dataRepo: string,
+  items: ReadonlyArray<Pick<MasterItem, "kind" | "name">>,
+  commit: string,
+  memo: GitReadMemo,
+): void {
+  registerBatchReads(
+    memo,
+    dataRepo,
+    commit,
+    items.map((item) =>
+      literalPathspec(
+        `${itemRepoRelPath(item.kind, item.name)}/${METADATA_SIDECAR}`,
+      ),
+    ),
+  );
 }
 
 /**

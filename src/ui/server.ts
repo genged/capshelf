@@ -78,11 +78,14 @@ export function startUiServer(options: UiServerOptions): UiServer {
       }
       return value;
     };
+    const refresh = url.searchParams.get("refresh") ?? undefined;
     switch (url.pathname) {
       case "/api/overview":
-        return await api.overview();
+        return await api.overview(refresh);
       case "/api/project/status":
-        return await gate.run(() => api.projectStatus(param("project")));
+        return await gate.run(() =>
+          api.projectStatus(param("project"), refresh),
+        );
       case "/api/project/diff": {
         const view = param("view");
         if (view !== "installed" && view !== "upstream") {
