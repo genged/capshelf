@@ -136,7 +136,10 @@ const HeaderRecordSchema = z.object({
 /** A typed slash command is recorded as a user message in this form. */
 const COMMAND_MESSAGE_PREFIX = "<command-message>";
 const COMMAND_NAME = /<command-name>\/([^<\s]+)<\/command-name>/;
-const MARKERS = ['"name":"Skill"', "<command-name>"];
+const MARKERS = ['"name":"Skill"', "<command-name>"].map((marker) =>
+  Buffer.from(marker),
+);
+const NEWLINE = 0x0a;
 const HEADER_LINE_LIMIT = 50;
 
 const TranscriptRecordSchema = z.union([
@@ -188,40 +191,41 @@ function eventsFromRecord(record: TranscriptRecord): InvocationEvent[] {
 }
 
 /**
- * Only lines that hold a marker are parsed, so a large transcript costs one
- * substring scan, not one JSON parse per line.
+ * Only lines that hold a marker are decoded and parsed, so a large transcript
+ * costs one byte scan, not one JSON parse per line. A newline byte is never
+ * part of another UTF-8 character.
  */
-function markerLines(text: string): string[] {
+function markerLines(bytes: Buffer): string[] {
   const starts = new Set<number>();
   for (const marker of MARKERS) {
     for (
-      let at = text.indexOf(marker);
+      let at = bytes.indexOf(marker);
       at !== -1;
-      at = text.indexOf(marker, at + marker.length)
+      at = bytes.indexOf(marker, at + marker.length)
     ) {
-      starts.add(text.lastIndexOf("\n", at) + 1);
+      starts.add(bytes.lastIndexOf(NEWLINE, at) + 1);
     }
   }
   return [...starts]
     .sort((a, b) => a - b)
     .map((start) => {
-      const end = text.indexOf("\n", start);
-      return text.slice(start, end === -1 ? undefined : end);
+      const end = bytes.indexOf(NEWLINE, start);
+      return bytes.toString("utf8", start, end === -1 ? undefined : end);
     });
 }
 
-function readHeader(text: string, entry: FileEntry): void {
+function readHeader(bytes: Buffer, entry: FileEntry): void {
   let start = 0;
   for (
     let line = 0;
     line < HEADER_LINE_LIMIT &&
-    start < text.length &&
+    start < bytes.length &&
     (entry.since === null || entry.cwd === null);
     line++
   ) {
-    const end = text.indexOf("\n", start);
+    const end = bytes.indexOf(NEWLINE, start);
     const header: HeaderRecord | null = parseLine(
-      text.slice(start, end === -1 ? undefined : end),
+      bytes.toString("utf8", start, end === -1 ? undefined : end),
       HeaderRecordSchema,
     );
     if (header !== null) {
@@ -283,13 +287,13 @@ async function scanFile(
   entry.mtimeMs = info.mtimeMs;
   const bytes = await readRange(path, entry.offset, info.size);
   // A line that Claude Code is still writing waits for the next read.
-  const complete = bytes.lastIndexOf(0x0a) + 1;
+  const complete = bytes.lastIndexOf(NEWLINE) + 1;
   if (complete === 0) return entry;
-  const text = bytes.subarray(0, complete).toString("utf8");
+  const lines = bytes.subarray(0, complete);
   entry.offset += complete;
-  if (entry.since === null || entry.cwd === null) readHeader(text, entry);
+  if (entry.since === null || entry.cwd === null) readHeader(lines, entry);
   const seen = new Set(entry.events.flatMap((event) => event.i ?? []));
-  for (const line of markerLines(text)) {
+  for (const line of markerLines(lines)) {
     const record = parseLine(line, TranscriptRecordSchema);
     if (record === null) continue;
     for (const event of eventsFromRecord(record)) {

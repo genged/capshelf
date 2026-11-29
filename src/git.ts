@@ -886,6 +886,7 @@ export async function commitExists(
 ): Promise<boolean> {
   const key = gitObjectReadKey(repo, commit);
   if (key !== undefined && memo?.commits.has(key)) return true;
+  if (key !== undefined && memo?.missingCommits.has(key)) return false;
   const present =
     (await sourceRead(repo, ["cat-file", "-e", `${commit}^{commit}`]))
       .exitCode === 0;
@@ -1059,7 +1060,7 @@ function literalPathsOf(pathspecs: readonly string[]): string[] | null {
  * A tree can hold entries named `.` or `..` and Git refuses paths climbing out
  * of the repo, so only normal paths are batched.
  */
-function isNormalRelPath(path: string): boolean {
+export function isNormalRelPath(path: string): boolean {
   return path
     .split("/")
     .every((segment) => segment !== "" && segment !== "." && segment !== "..");
@@ -1088,11 +1089,11 @@ function entriesUnderLiteralPaths(
   return out;
 }
 
-function batchKey(repo: string, commit: string): string | undefined {
+export function batchKey(repo: string, commit: string): string | undefined {
   return gitObjectReadKey(repo, commit, ["batch"]);
 }
 
-function isAtOrUnder(path: string, root: string): boolean {
+export function isAtOrUnder(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`);
 }
 
@@ -1408,7 +1409,7 @@ function answersFor(
   );
 }
 
-async function runCheckAttr(
+export async function runCheckAttr(
   repo: string,
   commit: string,
   paths: string[],
@@ -1983,18 +1984,15 @@ export type PathCleanCheck = (relPath: string) => Promise<boolean>;
  * is one observation: use it for one report, never for a plan that a later pass
  * revalidates.
  */
-export async function worktreeCleanSnapshot(
-  repo: string,
-): Promise<PathCleanCheck> {
+export async function worktreeChangedPaths(repo: string): Promise<string[]> {
   const records = await statusPorcelainRecords(repo, [], {
     untrackedFiles: "all",
   });
-  const changed = records.flatMap((record) =>
+  return records.flatMap((record) =>
     record.origPath === undefined
       ? [record.path]
       : [record.path, record.origPath],
   );
-  return async (relPath) => !changed.some((path) => isAtOrUnder(path, relPath));
 }
 
 /**

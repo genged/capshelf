@@ -14,7 +14,7 @@ import {
   sourcePinDigest,
 } from "./pin";
 import { gitTreeSource } from "./item-source";
-import type { FragmentItemKind, ItemKind } from "./master";
+import type { FragmentItemKind, ItemKind, MasterItem } from "./master";
 import { isPathClean, lastTouchingContentCommit } from "./git";
 import type { PathCleanCheck } from "./git";
 import {
@@ -49,6 +49,8 @@ export interface UpstreamFactsOptions {
    * the live `HEAD`, so `memo` can answer it.
    */
   head?: string;
+  /** Lists the shelf items of one kind. Omitted, each call reads the folder. */
+  listItems?: (kind: ItemKind) => Promise<MasterItem[]>;
 }
 
 /** Shared with promote's stale guard so the two cannot disagree. */
@@ -64,7 +66,9 @@ export async function upstreamFactsForItem(
     isClean = (relPath) => isPathClean(dataRepo, relPath),
     head,
   } = options;
-  const masterItem = await findMasterItemByRef(dataRepo, { kind, name });
+  const masterItem = options.listItems
+    ? (await options.listItems(kind)).find((item) => item.name === name)
+    : await findMasterItemByRef(dataRepo, { kind, name });
   if (!masterItem) {
     return { upstreamSha: null, upstreamDirty: false, sourceCommit: null };
   }

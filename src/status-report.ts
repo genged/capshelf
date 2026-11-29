@@ -10,7 +10,7 @@ import { entryIdentity } from "./lock";
 import type { Lock, LockEntry } from "./lock";
 import { describeInstallation, isTreePinned } from "./install-identity";
 import type { Manifest } from "./manifest";
-import type { ItemKind } from "./master";
+import type { ItemKind, MasterItem } from "./master";
 import {
   installsAtSkillTarget,
   isCopyDirectoryItemKind,
@@ -25,15 +25,10 @@ import {
 } from "./installed";
 import { pluginRunCounts } from "./plugin-runs";
 import { claudeTrustFor } from "./claude-trust";
+import type { ClaudeTrust } from "./claude-trust";
 import { findSystemItem, shaOfSystemItem } from "./bundled";
 import type { ItemRef } from "./item-ref";
-import {
-  commitExists,
-  isGitWorkTreeRoot,
-  headSha,
-  repositoryObjectsDirectory,
-  worktreeCleanSnapshot,
-} from "./git";
+import { commitExists } from "./git";
 import type { PathCleanCheck } from "./git";
 import { upstreamFactsForItem } from "./upstream-facts";
 import { pinnedDataItems } from "./targets";
@@ -81,13 +76,13 @@ import {
 } from "./status-core";
 import {
   filteredPathsAtCommit,
-  batchItemReads,
   itemTreeEntriesAtCommit,
   prefetchItemBlobs,
-  prefetchSourceCommits,
+  prefetchPinnedItems,
   type FilteredPath,
   type ItemAtCommit,
 } from "./pin";
+import { RepoReads } from "./repo-reads";
 import { buildRemoteStatusRows } from "./remote-status";
 import type { RemotesLock } from "./remotes-lock";
 import { contentSourceOrNull, isBundled, isGitTree } from "./item-source";
@@ -96,6 +91,7 @@ import {
   committedItemNeedsFromSidecar,
   committedSidecarsAtCommit,
   loadCommittedItemNeeds,
+  registerSidecarReads,
 } from "./metadata";
 import type { ItemNeeds } from "./metadata";
 import {
@@ -128,6 +124,8 @@ export interface StatusReportInput {
   scope?: StatusScope;
   /** Adds `invocations` to skill rows. Omitted, the rows carry no usage. */
   skillInvocations?: SkillInvocationReader;
+  /** Omitted, the report makes its own observation of the data repo. */
+  reads?: RepoReads;
 }
 
 export interface StatusReport {
@@ -147,9 +145,13 @@ export async function resolveStatusDataRepo(opts: {
   override?: string;
   manifest: Manifest;
   project: string;
+  reads?: RepoReads;
 }): Promise<string | null> {
-  const resolved = await resolveDataRepoOptional(opts);
-  return resolved && existsSync(resolved) && (await isGitWorkTreeRoot(resolved))
+  const reads = opts.reads ?? new RepoReads();
+  const resolved = await resolveDataRepoOptional({ ...opts, reads });
+  return resolved &&
+    existsSync(resolved) &&
+    (await reads.isGitWorkTreeRoot(resolved))
     ? resolved
     : null;
 }
@@ -214,7 +216,9 @@ export async function buildStatusReport(
   const targets = statusTargets(projectLock, localLock, ref, scope);
   // Read once per status run: every plugin row, shelf or remote, shares the
   // same workspace trust fact.
-  const claudeTrust = claudeTrustFor(project);
+  let observedTrust: ClaudeTrust | undefined;
+  const claudeTrust = (): ClaudeTrust =>
+    (observedTrust ??= claudeTrustFor(project));
   const external = (await listSkillsShSkills(project)).filter(
     (skill) =>
       !ref ||
@@ -236,43 +240,47 @@ export async function buildStatusReport(
         );
   const externalSkillNames = new Set(external.map((skill) => skill.name));
 
-  const memo = new GitReadMemo();
-  // One `HEAD` read is shared so the history walk and every row's sidecar read
-  // see the same commit; a failed read is not cached.
-  let observedHead: string | undefined;
-  const observeHead = async (): Promise<string | undefined> => {
-    observedHead ??= await headSha(dataRepo!).catch(() => undefined);
-    return observedHead;
-  };
-  let observedObjectsDir: string | undefined;
-  const observeObjectsDir = async (): Promise<string> => {
-    observedObjectsDir ??= await repositoryObjectsDirectory(dataRepo!);
-    return observedObjectsDir;
-  };
-  let observedClean: PathCleanCheck | undefined;
-  const isDataPathClean: PathCleanCheck = async (relPath) => {
-    observedClean ??= await worktreeCleanSnapshot(dataRepo!);
-    return await observedClean(relPath);
-  };
+  const reads = input.reads ?? new RepoReads();
   const dataItems = targets
     .map((target) => parseLockKey(target.key))
     .filter((parsed) => parsed.source === "data");
+  const pinned = pinnedDataItems(targets, projectLock, localLock);
+  const memo =
+    dataRepo && pinned.length > 0
+      ? await reads.memo(dataRepo)
+      : new GitReadMemo();
+  // One `HEAD` read is shared so the history walk and every row's sidecar read
+  // see the same commit; a failed read is not cached.
+  const observeHead = (): Promise<string | undefined> => reads.head(dataRepo!);
+  const observeObjectsDir = (): Promise<string> =>
+    reads.objectsDirectory(dataRepo!);
+  const isDataPathClean: PathCleanCheck = (relPath) =>
+    reads.isPathClean(dataRepo!, relPath);
+  const listItems = (kind: ItemKind): Promise<MasterItem[]> =>
+    reads.listItems(dataRepo!, kind);
   let observedSidecars: Map<string, Buffer> | undefined;
   let walkHead: string | undefined;
   if (dataRepo) {
-    const pinned = pinnedDataItems(targets, projectLock, localLock);
-    batchItemReads(dataRepo, pinned, memo);
-    if (pinned.length >= 2) {
-      walkHead = await observeHead();
+    if (pinned.length >= 2) walkHead = await observeHead();
+    await reads.prefetch(dataRepo, async () => {
       if (walkHead !== undefined) {
-        await prefetchSourceCommits(dataRepo, walkHead, pinned, memo);
+        registerSidecarReads(dataRepo, dataItems, walkHead, memo);
       }
-    }
-    await prefetchItemBlobs(
-      dataRepo,
-      pinned.filter((item) => !isCopyDirectoryItemKind(item.kind)),
-      memo,
-    );
+      await prefetchPinnedItems(dataRepo, pinned, memo, {
+        head: walkHead,
+        observeObjectsDir,
+      });
+      // The rows read the sidecars again from `memo`, so a failure here is
+      // reported by the read that needs the answer.
+      if (walkHead !== undefined) {
+        await committedSidecarsAtCommit(
+          dataRepo,
+          dataItems,
+          walkHead,
+          memo,
+        ).catch(() => undefined);
+      }
+    });
   }
   const rows: StatusRow[] = [];
   const fragmentStates = new Map<string, FragmentContributionState>();
@@ -304,7 +312,7 @@ export async function buildStatusReport(
     // different identity and `modeDrifted` stays false.
     const treeIdentity = isTreePinned(entry);
     const installation =
-      treeIdentity && tree
+      treeIdentity && tree && sourceCommitPresent !== false
         ? await describeInstallation(
             project,
             tree,
@@ -395,7 +403,7 @@ export async function buildStatusReport(
           kind,
           itemName,
           treeIdentity ? "tree" : "worktree",
-          { memo, isClean: isDataPathClean, head: walkHead },
+          { memo, isClean: isDataPathClean, head: walkHead, listItems },
         );
         upstreamSha = upstream.upstreamSha;
         upstreamDirty = upstream.upstreamDirty;
@@ -551,7 +559,7 @@ export async function buildStatusReport(
         scope: rowScope,
         source,
         ...(runs !== null && { runs }),
-        ...(kind === "plugins" && { claudeTrust }),
+        ...(kind === "plugins" && { claudeTrust: claudeTrust() }),
         kind,
         name: itemName,
         entry,

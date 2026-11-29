@@ -19,6 +19,11 @@ import {
   registerBatchReads,
   resolveCommit,
 } from "./git";
+import {
+  prefetchCommits,
+  prefetchFilterAttributes,
+  prefetchTrees,
+} from "./git-prefetch";
 import type { GitTreeEntry, LastTouchingOptions, IgnoreRule } from "./git";
 import { PRODUCT_NAME } from "./identity";
 import { ignoreRuleLine } from "./publication-ignore";
@@ -662,6 +667,95 @@ export async function prefetchItemBlobs(
     small.map(([id]) => id),
     memo,
   ).catch(() => undefined);
+}
+
+/** Limits the parallel `git log` processes when no single walk can answer. */
+const SOURCE_COMMIT_CONCURRENCY = 8;
+
+/**
+ * Like `prefetchSourceCommits`, and it also asks for each item that the walk
+ * cannot answer, for example when the history holds a merge. It returns the
+ * answers.
+ */
+export async function readSourceCommits(
+  dataRepo: string,
+  head: string,
+  items: ReadonlyArray<{ kind: ItemKind; name: string }>,
+  memo: GitReadMemo,
+): Promise<Map<string, string>> {
+  await prefetchSourceCommits(dataRepo, head, items, memo);
+  const found = new Map<string, string>();
+  const queue = [...items];
+  const work = async (): Promise<void> => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+      const { kind, name } = item;
+      const commit = await currentSourceCommit(dataRepo, kind, name, {
+        head,
+        memo,
+      }).catch(() => undefined);
+      if (commit !== undefined) found.set(`${kind}/${name}`, commit);
+    }
+  };
+  await Promise.all(Array.from({ length: SOURCE_COMMIT_CONCURRENCY }, work));
+  return found;
+}
+
+/**
+ * Fills `memo` with the reads that a status report makes at the pinned and the
+ * current commit of each item. Each step is optional, because a row that finds
+ * no answer reads for itself.
+ */
+export async function prefetchPinnedItems(
+  dataRepo: string,
+  pinned: ReadonlyArray<ItemAtCommit>,
+  memo: GitReadMemo,
+  options: { head?: string; observeObjectsDir: () => Promise<string> },
+): Promise<void> {
+  if (pinned.length < 2) {
+    await prefetchItemBlobs(dataRepo, pinned, memo);
+    return;
+  }
+  const { head, observeObjectsDir } = options;
+  const current =
+    head === undefined
+      ? new Map<string, string>()
+      : await readSourceCommits(dataRepo, head, pinned, memo);
+  const reads: ItemAtCommit[] = [...pinned];
+  for (const { kind, name } of pinned) {
+    const commit = current.get(`${kind}/${name}`);
+    if (commit !== undefined) reads.push({ kind, name, commit });
+  }
+  const commits = new Set(reads.map((item) => item.commit));
+  // The caller can register more paths at `head`, for example the sidecars.
+  if (head !== undefined) commits.add(head);
+  for (const { kind, name, commit } of reads) {
+    registerBatchReads(
+      memo,
+      dataRepo,
+      commit,
+      itemTreePathspecs(
+        gitTreeSource({ repo: dataRepo, kind, name, commit }),
+        kind,
+      ),
+    );
+  }
+  await prefetchCommits(dataRepo, commits, memo).catch(() => undefined);
+  await prefetchTrees(dataRepo, commits, memo).catch(() => undefined);
+  await prefetchFilterAttributes(
+    dataRepo,
+    pinned.map((item) => item.commit),
+    memo,
+    observeObjectsDir,
+  ).catch(() => undefined);
+  await prefetchItemBlobs(
+    dataRepo,
+    pinned.filter(
+      (item) =>
+        !isCopyDirectoryItemKind(item.kind) &&
+        !memo.missingCommits.has(gitObjectReadKey(dataRepo, item.commit) ?? ""),
+    ),
+    memo,
+  );
 }
 
 export interface CommitProofMismatch {

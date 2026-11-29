@@ -118,6 +118,31 @@ describe("skill invocations from Claude Code transcripts", () => {
     });
   });
 
+  test("finds each record between lines of multi-byte text", async () => {
+    const { env, project, dir } = await fixture();
+    const text = JSON.stringify({ type: "note", text: "é—日本🙂".repeat(50) });
+    await writeFile(
+      join(dir, "s.jsonl"),
+      `${[
+        text,
+        agentLine(project, "2026-01-01T00:00:00Z", "café-🙂", "id-1"),
+        text,
+        userLine(project, "2026-01-02T00:00:00Z", "café-🙂"),
+        text,
+      ].join("\n")}\n`,
+    );
+    const facts = await createSkillInvocationReader({
+      env,
+      persist: "memory",
+    }).read(project);
+    expect(facts).not.toBeNull();
+    expect(invocationsForSkill(facts!, "café-🙂")).toMatchObject({
+      count: 2,
+      byAgent: 1,
+      byUser: 1,
+    });
+  });
+
   test("ignores records that only quote a command or a skill call", async () => {
     const { env, project, dir } = await fixture();
     const meta = JSON.parse(userLine(project, "2026-11-01T09:00:00Z", "a"));
