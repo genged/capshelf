@@ -97,7 +97,8 @@ test(
   "projects of one refresh agree, and the next refresh sees every change",
   async () => {
     const { api, dataRepo, projects } = await machine(2);
-    const [first, second] = projects as [string, string];
+    const first = projects[0]!;
+    const second = projects[1]!;
     const before = await api.projectStatus(first, "a");
     expect(stateOf(before, "skills/one")).toBe("ok");
 

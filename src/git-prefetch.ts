@@ -54,8 +54,13 @@ export async function prefetchCommits(
   }
 }
 
+interface CanonicalMode {
+  mode: string;
+  type: string;
+}
+
 /** `ls-tree` prints the canonical mode, and an old tree can hold another. */
-function canonicalMode(raw: string): { mode: string; type: string } {
+function canonicalMode(raw: string): CanonicalMode {
   const mode = Number.parseInt(raw, 8);
   switch (mode & 0o170000) {
     case 0o100000:
