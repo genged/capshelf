@@ -138,6 +138,21 @@ export function parseBlocks(body: string): Block[] {
       const items: string[] = [];
       while (index < lines.length) {
         const candidate = lines[index] ?? "";
+        if (candidate.trim().length === 0) {
+          let ahead = index;
+          while (ahead < lines.length && (lines[ahead] ?? "").trim() === "") {
+            ahead += 1;
+          }
+          const following = lines[ahead] ?? "";
+          const continues =
+            ahead < lines.length &&
+            ((LIST_ITEM.test(following) &&
+              ORDERED_ITEM.test(following) === ordered) ||
+              /^\s/.test(following));
+          if (!continues) break;
+          index = ahead;
+          continue;
+        }
         const next = LIST_ITEM.exec(candidate);
         if (next && ORDERED_ITEM.test(candidate) === ordered) {
           items.push(next[2] ?? "");

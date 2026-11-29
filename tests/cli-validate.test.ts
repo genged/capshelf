@@ -31,6 +31,11 @@ const GOOD = [
   "",
 ].join("\n");
 
+const LOOSE = GOOD.replace("name: good", "name: loose").replace(
+  "exits 0.\n2.",
+  "exits 0.\n\n2.",
+);
+
 const STYLE_ONLY = [
   "---",
   "name: prose",
@@ -95,6 +100,23 @@ describe("capshelf validate", () => {
         expect(out).toContain(id);
       }
       expect(out).toContain("1 skill: 1 pass, 0 warn, 0 fail");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "--strict passes a skill whose numbered steps are separated by blank lines",
+    async () => {
+      const { project, dataRepo } = await shelf();
+      await addSkill(dataRepo, "loose", LOOSE);
+      await commitAll(dataRepo, "loose");
+      const result = await runInProcess(project)([
+        "validate",
+        "skills/loose",
+        "--strict",
+      ]);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toContain("2 numbered steps");
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
