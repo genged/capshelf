@@ -112,6 +112,8 @@ Always check the current surface with `capshelf --help` and `capshelf <verb> --h
 | `data sync [--json]` | explicitly fetch the bound data repo's origin and fast-forward when safe. Run it to see teammates' changes before an update, then `capshelf status` to see `update_available`. It exits 3 if the project's own files can select the data repo. If you trust that repository, pass `--data <path>` |
 | `add <url>` / `status --check-upstream` | pull a skill or a whole plugin from a repository outside your shelf, and check tracked repositories for movement. See Remote skills |
 | `get-path` | print the editable path for an item; use `--target claude|codex` for multi-target subagents |
+| `validate [<item>] [--here] [--strict] [--json]` | lint skills and write nothing. Without `--here`, it checks the skills in the data repo working tree. With `--here`, it checks the copies installed in this project. A failed check exits 4. With `--strict`, a warning also exits 4 |
+| `ui [--port <n>] [--no-open] [--json]` | serve a read-only dashboard of every registered project on localhost until Ctrl-C. It changes no item. It adds the current project to the machine's project registry |
 | `self-update` | update the Homebrew-installed binary (not project pins) |
 | `marketplace ...` | author, validate, sync, and package data-repo Claude/Cowork or Codex plugin catalogs; never installs runtime plugins |
 
