@@ -7,6 +7,11 @@ export interface GitTreeSource {
   readonly repo: string;
   readonly commit: string;
   readonly itemRoot: string;
+  /**
+   * Set only for a remote item. A shelf tree refuses every symlink. The flag
+   * lives on the source so that every reader of one item gets the same files.
+   */
+  readonly resolveLinks?: boolean;
 }
 
 export interface BundledSource {
@@ -118,7 +123,8 @@ export function sameContentSource(
     return (
       left.repo === right.repo &&
       left.commit === right.commit &&
-      left.itemRoot === right.itemRoot
+      left.itemRoot === right.itemRoot &&
+      (left.resolveLinks ?? false) === (right.resolveLinks ?? false)
     );
   }
   // A bundled source always resolves to the running binary's tree, so any two

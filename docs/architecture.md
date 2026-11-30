@@ -818,7 +818,7 @@ the same table is repeated in `src/master.ts` next to the sidecar invariant.
 | # | Population | Policy |
 |---|---|---|
 | 1 | Item content in the data-repo working tree | Regular files only, Git modes. Symlinks refused — trust boundary |
-| 2 | Item content at a commit | Regular blobs only, sidecar filtered |
+| 2 | Item content at a commit | Regular blobs only, sidecar filtered. For a remote item, a link inside the item first becomes its target blob from the same commit. All other links are refused |
 | 3 | Git-visible content inside an installed directory that is not managed | Drift. Reconciled away under consent as `extra_local_path`; Git modes apply, so `executable_mode` is a real change. `status` lists these paths, and they fail `status --strict` |
 | 4 | Ignored local state under an installed directory | Carried across as-is by rename: real `stat` modes, symlinks preserved by target, never read, hashed, or published. Non-recreatable objects (fifo, socket, device) refused on write, listed on remove |
 | 5 | `.capshelf.yml` | Excluded from hashing and materialization everywhere; for reconciliation, treated as row 4 regardless of Git visibility |

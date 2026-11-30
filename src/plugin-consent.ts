@@ -85,8 +85,8 @@ export function pluginRunsLines(runs: PluginRuns): string[] {
     counts.length > 0
       ? `${counts.join(", ")}, with no request from the agent`
       : "no hooks or MCP servers that capshelf could list",
-    ...columns(hooks.map(hookCells)),
-    ...columns(mcpServers.map(serverCells)),
+    ...withDetails(columns(hooks.map(hookCells)), hooks),
+    ...withDetails(columns(mcpServers.map(serverCells)), mcpServers),
     ...unknown.map((entry) => `  unknown: ${safe(entry)}`),
   ];
   if (hooks.length > 0) lines.push(HOOKS_WARNING);
@@ -320,6 +320,16 @@ function serverCells(server: PluginRunServer): string[] {
     server.name,
     serverCommandLine(server) ?? server.url ?? "(no command)",
   ];
+}
+
+function withDetails(
+  rows: readonly string[],
+  entries: ReadonlyArray<{ readonly details: readonly string[] }>,
+): string[] {
+  return rows.flatMap((row, index) => [
+    row,
+    ...(entries[index]?.details ?? []).map((detail) => `      ${safe(detail)}`),
+  ]);
 }
 
 function columns(rows: readonly string[][]): string[] {

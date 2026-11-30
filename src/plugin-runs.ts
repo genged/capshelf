@@ -11,8 +11,9 @@ import {
   ConfigObjectSchema,
   isConfigObject,
   isConfigString,
+  stableStringifyConfig,
 } from "./config-values";
-import type { ConfigObject } from "./config-values";
+import type { ConfigObject, ConfigValue } from "./config-values";
 import { lstatOrNull } from "./fs-utils";
 import { catFileBlobs } from "./git";
 import type { GitTreeSource } from "./item-source";
@@ -63,14 +64,23 @@ export interface PluginRunHook {
   type: string;
   command: string | null;
   source: string;
+  details: string[];
+  fingerprint: string;
 }
 
+/**
+ * `fingerprint` is a hash of every setting, because any of them can change what
+ * runs. It is a hash, and `details` names most settings without a value, so
+ * that no output can show an `env` or `headers` secret.
+ */
 export interface PluginRunServer {
   name: string;
   command: string | null;
   args: string[];
   url: string | null;
   source: string;
+  details: string[];
+  fingerprint: string;
 }
 
 export interface PluginRuns {
@@ -110,6 +120,38 @@ type McpServersMap = z.infer<typeof mcpServersMapSchema>;
 
 type PluginManifest = ConfigObject;
 
+function fingerprintOf(value: ConfigValue): string {
+  return new Bun.CryptoHasher("sha256")
+    .update(stableStringifyConfig(value))
+    .digest("hex");
+}
+
+const VALUED_SETTINGS = ["args", "headersHelper", "type", "url"];
+
+/** `shown` names the settings that the row already prints. */
+function settingDetails(
+  config: ConfigObject,
+  shown: readonly string[],
+): string[] {
+  const details: string[] = [];
+  const named: string[] = [];
+  for (const [key, value] of Object.entries(config)) {
+    if (shown.includes(key)) continue;
+    if (key === "env" && isConfigObject(value)) {
+      const names = Object.keys(value);
+      if (names.length > 0) details.push(`env: ${names.join(", ")}`);
+    } else if (VALUED_SETTINGS.includes(key)) {
+      details.push(
+        `${key}: ${isConfigString(value) ? value : JSON.stringify(value)}`,
+      );
+    } else {
+      named.push(key);
+    }
+  }
+  if (named.length > 0) details.push(`also sets: ${named.join(", ")}`);
+  return details;
+}
+
 function unknownEntry(source: string): string {
   return `${source} could not be read`;
 }
@@ -122,10 +164,21 @@ function manifestKeyUnknown(key: string): string {
   return `${PLUGIN_MANIFEST_REL} declares ${JSON.stringify(key)}; capshelf does not know what it runs`;
 }
 
+/**
+ * Object copies drop a `__proto__` key, so a change under it would go unseen.
+ * The throw makes the file unknown.
+ */
+function parseJson(bytes: Buffer): ConfigValue {
+  return JSON.parse(bytes.toString("utf8"), (key, value) => {
+    if (key === "__proto__") throw new Error("unsupported key: __proto__");
+    return value;
+  });
+}
+
 function parseJsonDocument<T>(bytes: Buffer, schema: z.ZodType<T>): T | null {
-  let parsed: unknown;
+  let parsed: ConfigValue;
   try {
-    parsed = JSON.parse(bytes.toString("utf8"));
+    parsed = parseJson(bytes);
   } catch {
     return null;
   }
@@ -158,6 +211,7 @@ function pushHooksFromDocument(
   for (const [event, groups] of Object.entries(doc.hooks)) {
     for (const group of groups) {
       const matcher = group.matcher ?? null;
+      const { hooks: _hooks, ...groupSettings } = group;
       for (const hook of group.hooks) {
         hooks.push({
           event,
@@ -165,6 +219,17 @@ function pushHooksFromDocument(
           type: hook.type,
           command: hook.command ?? null,
           source,
+          details: settingDetails(
+            ConfigObjectSchema.parse(hook),
+            hook.command === undefined
+              ? ["type"]
+              : hook.type === "command"
+                ? ["type", "command"]
+                : ["command"],
+          ),
+          fingerprint: fingerprintOf(
+            ConfigObjectSchema.parse({ group: groupSettings, hook }),
+          ),
         });
       }
     }
@@ -290,20 +355,26 @@ function pushServersFromMap(
   servers: PluginRunServer[],
 ): void {
   for (const [name, config] of Object.entries(map)) {
+    const settings = ConfigObjectSchema.parse(config);
     servers.push({
       name,
       command: config.command ?? null,
       args: config.args ?? [],
       url: config.url ?? null,
       source,
+      details: settingDetails(
+        settings,
+        config.command === undefined ? ["url"] : ["command", "args"],
+      ),
+      fingerprint: fingerprintOf(settings),
     });
   }
 }
 
 function parseMcpDocument(bytes: Buffer): McpServersMap | null {
-  let parsed: unknown;
+  let parsed: ConfigValue;
   try {
-    parsed = JSON.parse(bytes.toString("utf8"));
+    parsed = parseJson(bytes);
   } catch {
     return null;
   }
@@ -331,16 +402,42 @@ async function collectServers(
   if (manifest === null) return;
   const raw = manifest.mcpServers;
   if (raw === undefined) return;
-  if (!isConfigObject(raw)) {
-    unknown.push(unknownEntry(PLUGIN_MANIFEST_REL));
+  // A manifest can also name the default file. Read it once, but still report
+  // it when it is missing.
+  const seen = new Set<string>(defaultBytes === null ? [] : [MCP_DEFAULT_REL]);
+  for (const item of Array.isArray(raw) ? raw : [raw]) {
+    if (isConfigString(item)) {
+      await readServersFromPath(read, item, seen, servers, unknown);
+      continue;
+    }
+    const result = mcpServersMapSchema.safeParse(item);
+    if (result.success) {
+      pushServersFromMap(result.data, PLUGIN_MANIFEST_REL, servers);
+    } else {
+      unknown.push(unknownEntry(PLUGIN_MANIFEST_REL));
+    }
+  }
+}
+
+/** A URL or a bundle such as `.mcpb` is not a JSON file here, so it is unknown. */
+async function readServersFromPath(
+  read: PluginFileReader,
+  rawPath: string,
+  seen: Set<string>,
+  servers: PluginRunServer[],
+  unknown: string[],
+): Promise<void> {
+  const normalized = normalizeCatalogPath(rawPath);
+  if (normalized === null || normalized === ".") {
+    unknown.push(unknownEntry(rawPath));
     return;
   }
-  const result = mcpServersMapSchema.safeParse(raw);
-  if (!result.success) {
-    unknown.push(unknownEntry(PLUGIN_MANIFEST_REL));
-    return;
-  }
-  pushServersFromMap(result.data, PLUGIN_MANIFEST_REL, servers);
+  if (seen.has(normalized)) return;
+  seen.add(normalized);
+  const bytes = await read(normalized);
+  const map = bytes === null ? null : parseMcpDocument(bytes);
+  if (map === null) unknown.push(unknownEntry(normalized));
+  else pushServersFromMap(map, normalized, servers);
 }
 
 export async function readPluginRuns(
@@ -366,7 +463,12 @@ export function runsHaveEntries(runs: PluginRuns): boolean {
 }
 
 function hookIdentity(hook: PluginRunHook): string {
-  return JSON.stringify([hook.event, hook.matcher, hook.command]);
+  return JSON.stringify([
+    hook.event,
+    hook.matcher,
+    hook.command,
+    hook.fingerprint,
+  ]);
 }
 
 /**
@@ -374,7 +476,13 @@ function hookIdentity(hook: PluginRunHook): string {
  * b"]` would collide, but only the second runs `b`.
  */
 function serverIdentity(server: PluginRunServer): string {
-  return JSON.stringify([server.name, server.command, server.args, server.url]);
+  return JSON.stringify([
+    server.name,
+    server.command,
+    server.args,
+    server.url,
+    server.fingerprint,
+  ]);
 }
 
 export function serverCommandLine(server: PluginRunServer): string | null {
@@ -485,7 +593,7 @@ function foldedPath(path: string): string {
 }
 
 function declarationPaths(manifestBytes: Buffer | null): string[] {
-  return [...DEFAULT_CANDIDATE_RELS, ...manifestNamedHookPaths(manifestBytes)];
+  return [...DEFAULT_CANDIDATE_RELS, ...manifestNamedPaths(manifestBytes)];
 }
 
 /**
@@ -539,7 +647,7 @@ async function foldedMatchesOnDisk(
   return matches;
 }
 
-function manifestNamedHookPaths(manifestBytes: Buffer | null): string[] {
+function manifestNamedPaths(manifestBytes: Buffer | null): string[] {
   if (manifestBytes === null) return [];
   let parsed: unknown;
   try {
@@ -549,12 +657,10 @@ function manifestNamedHookPaths(manifestBytes: Buffer | null): string[] {
   }
   const result = ConfigObjectSchema.safeParse(parsed);
   if (!result.success) return [];
-  const raw = result.data.hooks;
-  const rawPaths = isConfigString(raw)
-    ? [raw]
-    : Array.isArray(raw)
-      ? raw.filter(isConfigString)
-      : [];
+  const rawPaths = [result.data.hooks, result.data.mcpServers]
+    .flatMap((raw) => (Array.isArray(raw) ? raw : [raw]))
+    .filter((raw) => raw !== undefined)
+    .filter(isConfigString);
   const normalized: string[] = [];
   for (const rawPath of rawPaths) {
     const path = normalizeCatalogPath(rawPath);

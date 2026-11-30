@@ -107,6 +107,42 @@ test -f "$P/.agents/skills/worker/SKILL.md"
 test ! -e "$P/.agents/skills/worker/agents"
 assert_fixed_contains 'uses parts of the heavy plugin' "$TMP/plugin-skill.err"
 
+ROOT_PLUGIN_WORK="$TMP/root-plugin-work"
+ROOT_PLUGIN_UPSTREAM="$TMP/root-plugin.git"
+mkdir -p "$ROOT_PLUGIN_WORK/.claude-plugin" "$ROOT_PLUGIN_WORK/skills/search"
+printf '%s\n' '---' 'name: search' 'description: Search' '---' '' 'body' \
+  > "$ROOT_PLUGIN_WORK/skills/search/SKILL.md"
+cat > "$ROOT_PLUGIN_WORK/.claude-plugin/plugin.json" <<'JSON'
+{ "name": "rooted", "mcpServers": "./mcp.json" }
+JSON
+cat > "$ROOT_PLUGIN_WORK/mcp.json" <<'JSON'
+{ "mcpServers": { "web": { "type": "streamable-http", "url": "https://mcp.example.com/mcp" } } }
+JSON
+cat > "$ROOT_PLUGIN_WORK/.claude-plugin/marketplace.json" <<'JSON'
+{
+  "name": "fixture",
+  "owner": { "name": "fixture" },
+  "plugins": [{ "name": "rooted", "source": "./" }]
+}
+JSON
+init_git_repo "$ROOT_PLUGIN_WORK"
+configure_git_user "$ROOT_PLUGIN_WORK"
+git -C "$ROOT_PLUGIN_WORK" add -A
+git -C "$ROOT_PLUGIN_WORK" commit -qm "root plugin"
+git -C "$ROOT_PLUGIN_WORK" branch -M main
+git clone -q --bare "$ROOT_PLUGIN_WORK" "$ROOT_PLUGIN_UPSTREAM"
+ROOT_PLUGIN_URL="file://$(canonical_path "$ROOT_PLUGIN_UPSTREAM")"
+
+(cd "$P" && "${CLI[@]}" add "$ROOT_PLUGIN_URL" --list > "$TMP/root-list.txt")
+assert_fixed_contains "install a whole plugin:  capshelf add $ROOT_PLUGIN_URL --plugin" "$TMP/root-list.txt"
+(cd "$P" && "${CLI[@]}" add "$ROOT_PLUGIN_URL" --plugin --yes --json \
+  > "$TMP/root-add.json" 2> "$TMP/root-add.err")
+assert_fixed_contains '"subpath": "."' "$TMP/root-add.json"
+assert_fixed_contains 'https://mcp.example.com/mcp' "$TMP/root-add.err"
+test -f "$P/.agents/skills/rooted/mcp.json"
+(cd "$P" && "${CLI[@]}" rm plugins/rooted --yes --json >/dev/null)
+test ! -e "$P/.agents/skills/rooted"
+
 # The pty driver opens the terminal because Ctrl-C must wait for the prompt, so
 # stdin must stay open; BSD `script` on macOS can't take a FIFO stdin (it is a
 # socket) and fails with tcgetattr/ioctl errors.

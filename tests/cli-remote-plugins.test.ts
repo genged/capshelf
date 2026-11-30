@@ -463,7 +463,7 @@ test("renderCandidateList's summaryLength stops right after the summary block's 
     warnings: [],
   };
   const { lines, summaryLength } = renderCandidateList({
-    url: "https://example.invalid/repo",
+    command: ["capshelf", "add", "https://example.invalid/repo"],
     upstream: "https://example.invalid/repo",
     ref: "main",
     commit: "abc123",

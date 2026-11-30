@@ -657,7 +657,7 @@ async function readItemContentAtCommit(
   hooks?: MaterializeHooks,
   memo?: GitReadMemo,
 ): Promise<CommitItemContent> {
-  const cacheKey = `${source.repo}\0${source.commit}\0${source.itemRoot}`;
+  const cacheKey = `${source.repo}\0${source.commit}\0${source.itemRoot}\0${source.resolveLinks === true}`;
   const cached = atCommitFiles.get(cacheKey);
   if (cached) {
     // Hooks still fire on cache hits because transaction tests inject failures

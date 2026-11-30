@@ -179,7 +179,8 @@ export async function findMasterItem(
 /**
  * Core invariants: (1) Item content in the data-repo working tree allows
  * regular files only, with Git modes. Symlinks are refused. (2) Item content at
- * a commit allows regular blobs only, with the sidecar filtered. (3)
+ * a commit allows regular blobs only, with the sidecar filtered. For a remote
+ * item, a link inside the item first becomes its target blob. (3)
  * Git-visible extras in an installed directory are drift, reconciled away under
  * consent. (4) Ignored local state returns to the same path, so preserve real
  * modes and symlink targets; never read through these links, hash this state,

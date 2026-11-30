@@ -13,7 +13,12 @@ import {
   tempRepo,
 } from "./cli-fixtures";
 import type { CliResult } from "./cli-fixtures";
-import { claudeCatalog, codexCatalog, writePlugins } from "./plugin-fixtures";
+import {
+  claudeCatalog,
+  codexCatalog,
+  writePlugins,
+  rootPlugin,
+} from "./plugin-fixtures";
 import type { PluginSpec } from "./plugin-fixtures";
 import { initRemoteProject, pluginUpstream } from "./remote-fixtures";
 import { setDestructiveConfirmationContext } from "../src/destructive-change";
@@ -291,6 +296,27 @@ test(
     expect(existsSync(join(project, ".capshelf", "remotes.lock.json"))).toBe(
       false,
     );
+  },
+  CLI_INTEGRATION_TEST_TIMEOUT_MS,
+);
+
+test(
+  "root plugin skills show their paths, and the MCP warning prints once",
+  async () => {
+    const { url } = await pluginUpstream([rootPlugin()], {});
+    const { project, env } = await initRemoteProject();
+    const { result, requests } = await runWithPicker(
+      project,
+      env,
+      ["add", url, "--yes"],
+      () => true,
+    );
+    expect(result.exitCode).toBe(0);
+    expect(requests[0]!.rows.map((row) => row.detail)).toEqual([
+      "skills/one",
+      "skills/two",
+    ]);
+    expect(result.stderr.toString().split("MCP servers: web")).toHaveLength(2);
   },
   CLI_INTEGRATION_TEST_TIMEOUT_MS,
 );

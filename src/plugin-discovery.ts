@@ -68,6 +68,8 @@ export interface WholePlugin {
   source: string;
   description: string | null;
   agents: number;
+  /** Server names. Only `checkRootPlugin` fills it. */
+  mcpServers?: string[];
 }
 
 export interface PluginInventory {
@@ -240,10 +242,20 @@ async function readCatalogs(
   };
 }
 
-function isLegacyClaudePlugin(plugin: ClaudePlugin): boolean {
+/**
+ * A root source without a `skills` array is a plugin only when the root has a
+ * Claude manifest and is not itself a skill.
+ */
+function isLegacyClaudePlugin(
+  plugin: ClaudePlugin,
+  entries: readonly GitTreeEntry[],
+): boolean {
   if (Array.isArray(plugin.skills)) return true;
   return (
-    isConfigString(plugin.source) && normalizeCatalogPath(plugin.source) === "."
+    isConfigString(plugin.source) &&
+    normalizeCatalogPath(plugin.source) === "." &&
+    (!hasRegularEntryAt(entries, CLAUDE_MANIFEST_REL) ||
+      hasRegularEntryAt(entries, SKILL_FILE))
   );
 }
 
@@ -265,8 +277,8 @@ function addLegacySkillDirs(plugin: ClaudePlugin, out: string[]): void {
 
 /**
  * An entry listing skill folders for a directory with a regular Claude manifest
- * counts as a plugin, since Claude Code loads that directory as a plugin; the
- * repo root never does.
+ * counts as a plugin, since Claude Code loads that directory as a plugin. The
+ * repository root stays legacy, because capshelf's own catalogs use that shape.
  */
 function listsSkillsOfAClaudePlugin(
   plugin: ClaudePlugin,
@@ -321,7 +333,7 @@ function resolveClaudeSource(
       ...(source !== undefined && { source: rawSourceText(source) }),
     };
   }
-  if (source.startsWith("./")) {
+  if (source === "." || source.startsWith("./")) {
     const normalized = normalizeCatalogPath(source);
     if (normalized === null)
       return { kind: "skip", reason: "unsafe-path", source };
@@ -419,6 +431,24 @@ function pushSkip(
   if (resolution.sourceKind !== undefined)
     entry.sourceKind = resolution.sourceKind;
   skipped.push(entry);
+}
+
+/**
+ * A subdirectory plugin keeps its skills when the root plugin names them too,
+ * so a root entry never changes how the other plugins list.
+ */
+function skillDirsOutside(
+  skillDirs: readonly string[],
+  pluginDirs: readonly string[],
+): string[] {
+  return skillDirs.filter(
+    (dir) =>
+      !pluginDirs.some(
+        (pluginDir) =>
+          pluginDir !== "." &&
+          (dir === pluginDir || dir.startsWith(`${pluginDir}/`)),
+      ),
+  );
 }
 
 interface Candidate {
@@ -712,7 +742,7 @@ export async function discoverPlugins(
       claudeMetadata,
       entries,
     );
-    if (isLegacyClaudePlugin(plugin) && !keptAsPlugin) {
+    if (isLegacyClaudePlugin(plugin, entries) && !keptAsPlugin) {
       addLegacySkillDirs(plugin, legacySkillDirs);
       continue;
     }
@@ -785,6 +815,21 @@ export async function discoverPlugins(
     }
   }
 
+  // With no catalog, a root manifest alone makes the root a plugin. Any
+  // catalog file, even an unreadable one, keeps its own rules, so a capshelf
+  // shelf lists as before.
+  const hasCatalog = entries.some(
+    (entry) =>
+      entry.path === CLAUDE_CATALOG_PATH || entry.path === CODEX_CATALOG_PATH,
+  );
+  if (
+    !hasCatalog &&
+    hasRegularEntryAt(entries, CLAUDE_MANIFEST_REL) &&
+    !hasRegularEntryAt(entries, SKILL_FILE)
+  ) {
+    order.push({ dir: ".", catalogs: [] });
+  }
+
   const kept = filterNestedPlugins(order, skipped);
 
   const manifestBlobIds: string[] = [];
@@ -814,7 +859,17 @@ export async function discoverPlugins(
       manifestBlobs,
       candidate.catalogSkills,
     );
-    plugins.push(described.plugin);
+    plugins.push(
+      candidate.dir === "."
+        ? {
+            ...described.plugin,
+            skillDirs: skillDirsOutside(
+              described.plugin.skillDirs,
+              kept.map((other) => other.dir),
+            ),
+          }
+        : described.plugin,
+    );
     warnings.push(...described.warnings);
     if (described.whole !== null) wholePlugins.push(described.whole);
   }

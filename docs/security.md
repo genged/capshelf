@@ -197,7 +197,10 @@ that boundary:
 - **Copy inputs are regular files only.** Data-repo bindings must name the Git
   worktree root. Copy-item ingestion rejects symlinks, Git links, and special
   objects in both the working tree and pinned commits, so a catalog item cannot
-  follow a link outside the repository during hashing or materialization.
+  follow a link outside the repository during hashing or materialization. An
+  item from a repository URL can hold a link to a path inside the item.
+  Capshelf replaces that link with the target blob from the same commit. It
+  never follows the link on disk. A link that leaves the item is refused.
 - **Untrusted text is checked before your terminal sees it.** Item names come
   from the manifest, the lock, and the data-repo catalog. Names of every kind
   reject path escapes, a leading `-`, and all C0, DEL, and C1 control codes,

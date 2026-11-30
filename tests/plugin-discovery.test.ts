@@ -10,7 +10,12 @@ import {
   type PluginInventory,
 } from "../src/plugin-discovery";
 import { addSkill, commitAll, tempRepo } from "./cli-fixtures";
-import { claudeCatalog, codexCatalog, writePlugins } from "./plugin-fixtures";
+import {
+  claudeCatalog,
+  codexCatalog,
+  rootPlugin,
+  writePlugins,
+} from "./plugin-fixtures";
 import { skillText } from "./remote-fixtures";
 
 async function discover(repo: string): Promise<PluginInventory> {
@@ -138,6 +143,68 @@ test("a ./ source with a skills array is legacy: no plugin, dirs in legacySkillD
   const inventory = await discover(repo);
   expect(inventory.plugins).toEqual([]);
   expect(inventory.legacySkillDirs).toEqual(["skills/pdf"]);
+});
+
+// D2: a capshelf shelf must list what it listed before, also when its root
+// holds a plugin manifest.
+test("a capshelf shelf with a root manifest stays legacy", async () => {
+  const repo = await tempRepo("capshelf-plugin-shelf-root-manifest-");
+  await writePlugins(
+    repo,
+    [
+      {
+        dir: ".",
+        manifestName: "shelf",
+        skills: [{ name: "pdf", description: "Extract text" }],
+      },
+    ],
+    {
+      claude: {
+        name: "shelf",
+        owner: { name: "shelf" },
+        plugins: [
+          {
+            name: "pdf",
+            source: "./",
+            strict: false,
+            skills: ["./skills/pdf"],
+          },
+        ],
+      },
+    },
+  );
+  await commitAll(repo, "shelf with a root manifest");
+  const inventory = await discover(repo);
+  expect(inventory.plugins).toEqual([]);
+  expect(inventory.wholePlugins).toEqual([]);
+  expect(inventory.skipped).toEqual([]);
+  expect(inventory.legacySkillDirs).toEqual(["skills/pdf"]);
+});
+
+test.each([
+  "./",
+  ".",
+])("a root source %s with a root manifest and no skills array is a plugin", async (source) => {
+  const repo = await tempRepo("capshelf-plugin-root-");
+  await writePlugins(repo, [rootPlugin()], {
+    claude: claudeCatalog([{ name: "rooted", source }]),
+  });
+  await commitAll(repo, "root plugin");
+  const inventory = await discover(repo);
+  expect(inventory.skipped).toEqual([]);
+  expect(inventory.plugins).toEqual([
+    {
+      name: "rooted",
+      source: ".",
+      catalogs: ["claude"],
+      ships: [],
+      skillDirs: ["skills/one", "skills/two"],
+    },
+  ]);
+  expect(inventory.wholePlugins).toEqual([
+    { source: ".", description: "Plugin at the root", agents: 0 },
+  ]);
+  expect(inventory.legacySkillDirs).toEqual([]);
 });
 
 test("an unsafe source is skipped as unsafe-path", async () => {

@@ -57,9 +57,12 @@ import {
 } from "../remote-cache";
 import {
   candidateAtSubpath,
+  checkRootPlugin,
+  rootMcpServers,
   discoverRemoteSkills,
   findLicense,
   pickerOffer,
+  pluginAtRoot,
   pluginAtSubpath,
   remoteTreeSource,
   summarizeCandidate,
@@ -78,6 +81,7 @@ import {
   hasSkills,
   plural,
   pluginPickDetail,
+  pluginSelector,
   renderCandidateList,
   renderPluginFacts,
   safe,
@@ -110,6 +114,7 @@ export interface RemoteAddOptions {
   as?: string;
   ref?: string;
   path?: string;
+  plugin?: boolean;
   list?: boolean;
 }
 
@@ -200,19 +205,42 @@ export async function addRemoteSkill(
     });
   }
 
-  const explicitSubpath = opts.path ?? browser?.subpath ?? parsed.subpath;
+  const namedSubpath = opts.path ?? browser?.subpath ?? parsed.subpath;
+  if (
+    opts.plugin === true &&
+    namedSubpath !== null &&
+    namedSubpath !== undefined &&
+    namedSubpath !== "."
+  ) {
+    throw new PreconditionError(
+      `add --plugin installs the repository root, and the command also names ${safe(namedSubpath)}`,
+      {
+        hint: "drop --plugin to install a plugin in a subdirectory, or drop the subpath",
+      },
+    );
+  }
+  const explicitSubpath = opts.plugin === true ? "." : namedSubpath;
   const hasExplicitSubpath =
     explicitSubpath !== null && explicitSubpath !== undefined;
   // Check plugin scope first to avoid treating a plugin root as one skill,
   // except when the root is itself a skill and has no Claude manifest.
-  const pluginScope = hasExplicitSubpath
-    ? await pluginAtSubpath(
-        cache.path,
-        commit,
-        explicitSubpath,
-        parsed.repoName,
-      )
-    : null;
+  const pluginScope =
+    opts.plugin === true
+      ? await pluginAtRoot(cache.path, commit, parsed.repoName)
+      : hasExplicitSubpath
+        ? await pluginAtSubpath(
+            cache.path,
+            commit,
+            explicitSubpath,
+            parsed.repoName,
+          )
+        : null;
+  if (opts.plugin === true && pluginScope === null) {
+    throw new PreconditionError(
+      `the root of ${parsed.upstream} is not a plugin at ${safe(ref)}`,
+      { hint: WHOLE_PLUGIN_NEEDS_MANIFEST },
+    );
+  }
   const pluginRootIsAlsoASkill =
     hasExplicitSubpath &&
     (pluginScope?.plugin.skillDirs.includes(explicitSubpath) ?? false);
@@ -254,7 +282,30 @@ export async function addRemoteSkill(
     printInstalled(parsed, ref, commit, [outcome], opts);
     return;
   }
-  const discovery: RemoteDiscovery =
+  // Not the typed URL, because a browser URL can also hold a subpath.
+  const pinnedRef = opts.ref ?? browser?.ref ?? parsed.ref;
+  const rootHint = (): Promise<string | null> =>
+    rootPluginHint(cache.path, commit, [
+      ...addCommand(parsed.cloneUrl, pinnedRef),
+      "--plugin",
+    ]);
+  // `--path .` reads only a root SKILL.md, so name `--plugin` when that is
+  // what the root holds.
+  if (
+    explicitSubpath === "." &&
+    pluginScope === null &&
+    !(await hasRegularFileAt(cache.path, commit, "SKILL.md")) &&
+    (await hasRegularFileAt(cache.path, commit, PLUGIN_MANIFEST_REL))
+  ) {
+    const hint = await rootHint();
+    if (hint !== null) {
+      throw new PreconditionError(
+        `no SKILL.md at SKILL.md in that repository at ${commit}, but its root is a plugin`,
+        { hint },
+      );
+    }
+  }
+  const discovered: RemoteDiscovery =
     pluginScope !== null && (opts.list === true || !pluginRootIsAlsoASkill)
       ? {
           candidates: pluginScope.candidates,
@@ -278,6 +329,10 @@ export async function addRemoteSkill(
             skipped: [],
             warnings: pluginScope?.warnings ?? [],
           };
+  const discovery =
+    opts.list === true
+      ? await checkRootPlugin(cache.path, commit, discovered)
+      : discovered;
   // Warnings quote repository-controlled text, so sanitize them.
   for (const warning of discovery.warnings) {
     console.error(`⚠ ${safe(`${warning.path} ${warning.message}`)}`);
@@ -301,7 +356,16 @@ export async function addRemoteSkill(
   const offer = pickerOffer(
     hasExplicitSubpath ? { ...discovery, wholePlugins: [] } : discovery,
   );
+  const rootIsPlugin =
+    discovery.wholePlugins?.some((whole) => whole.source === ".") ?? false;
   if (offer.plugins.length === 0 && offer.skills.length === 0) {
+    const hint = rootIsPlugin ? await rootHint() : null;
+    if (hint !== null) {
+      throw new PreconditionError(
+        `no skill found in ${parsed.upstream} at ${ref}, but its root is a plugin`,
+        { hint },
+      );
+    }
     throw new PreconditionError(
       `no skill found in ${parsed.upstream} at ${ref}`,
       {
@@ -310,7 +374,9 @@ export async function addRemoteSkill(
     );
   }
 
-  const chosen = await chooseUnits(offer, parsed);
+  const chosen = await chooseUnits(offer, parsed, async () =>
+    rootIsPlugin ? await rootHint() : null,
+  );
   if (chosen.length === 0) return;
   if (chosen.length > 1 && opts.as !== undefined) {
     throw new PreconditionError(
@@ -360,6 +426,19 @@ export async function addRemoteSkill(
     });
   }
   assertNoNameCollision(input, selected);
+
+  const rootPlugin = selected
+    .flatMap((unit) => (unit.kind === "skills" ? [unit.candidate] : []))
+    .map((candidate) => candidate.plugin?.plugin)
+    .find((plugin) => plugin?.source === ".");
+  if (rootPlugin !== undefined) {
+    await warnAboutRootServers(
+      cache.path,
+      commit,
+      rootPlugin.name,
+      await rootHint(),
+    );
+  }
 
   const remotes = await loadRemotesLock(project);
   const results: Installed[] = [];
@@ -413,6 +492,56 @@ export async function addRemoteSkill(
 function multilineHint(lines: readonly string[]): string {
   const [first, ...rest] = lines;
   return [(first ?? "").replace(/^ {2}/, ""), ...rest].join("\n");
+}
+
+function addCommand(url: string, ref: string | null | undefined): string[] {
+  const command = [PRODUCT_NAME, "add", url];
+  return ref === null || ref === undefined
+    ? command
+    : [...command, "--ref", ref];
+}
+
+/** Null when the root cannot install, so no hint names a command that fails. */
+async function rootPluginHint(
+  repo: string,
+  commit: string,
+  command: readonly string[],
+): Promise<string | null> {
+  try {
+    await rootMcpServers(repo, commit);
+  } catch (error) {
+    if (error instanceof PreconditionError) return null;
+    throw error;
+  }
+  return `install the plugin: ${safe(shellCommand(command))}`;
+}
+
+/** A skill alone leaves the MCP servers of its root plugin behind. */
+async function warnAboutRootServers(
+  repo: string,
+  commit: string,
+  pluginName: string,
+  hint: string | null,
+): Promise<void> {
+  // A null hint means that the root cannot install, so there is no advice.
+  if (hint === null) return;
+  const servers = await rootMcpServers(repo, commit);
+  if (servers.length === 0) return;
+  console.error(
+    `⚠ ${safe(pluginName)}: a skill install does not install the plugin's MCP servers: ${servers.map(safe).join(", ")}`,
+  );
+  console.error(`  ${hint}`);
+}
+
+async function hasRegularFileAt(
+  repo: string,
+  commit: string,
+  path: string,
+): Promise<boolean> {
+  const entries = await lsTreeEntriesForPathspecs(repo, commit, [
+    literalPathspec(path),
+  ]);
+  return entries.some((entry) => entry.path === path && isRegularFile(entry));
 }
 
 const WHOLE_PLUGIN_NEEDS_MANIFEST = `capshelf installs a whole plugin only when it holds ${PLUGIN_MANIFEST_REL}`;
@@ -537,8 +666,7 @@ async function installWholePlugin(input: {
       PRODUCT_NAME,
       "add",
       upstream,
-      "--path",
-      subpath,
+      ...pluginSelector(subpath),
     ]),
   });
 
@@ -1012,8 +1140,10 @@ async function firstResolvableCandidate(
 function pickDetail(candidate: RemoteSkillCandidate): string {
   if (candidate.plugin === undefined) return candidate.subpath;
   const uses = usesLabel(candidate.plugin);
-  const source = candidate.plugin.plugin.source;
-  return uses === "" ? source : `${source} · ${uses}`;
+  const { source } = candidate.plugin.plugin;
+  // `.` would be the same for every skill of a root plugin.
+  const where = source === "." ? candidate.subpath : source;
+  return uses === "" ? where : `${where} · ${uses}`;
 }
 
 /**
@@ -1059,6 +1189,7 @@ function unitRow(unit: Unit): PickRow {
 async function chooseUnits(
   offer: PickerOffer,
   parsed: RemoteSkillUrl,
+  rootHint: () => Promise<string | null>,
 ): Promise<Unit[]> {
   const units: Unit[] = [
     ...offer.plugins.map((offered): Unit => ({ kind: "plugins", offered })),
@@ -1078,10 +1209,14 @@ async function chooseUnits(
   });
   if (picked.kind === "cancelled") return [];
   if (picked.kind === "unavailable") {
+    const pluginHint = await rootHint();
     throw new PreconditionError(
       `${unitCount(offer)} found in ${parsed.upstream}; name one with --path`,
       {
-        hint: `list them: ${PRODUCT_NAME} add ${parsed.cloneUrl} --list`,
+        hint: multilineHint([
+          `  list them: ${PRODUCT_NAME} add ${parsed.cloneUrl} --list`,
+          ...(pluginHint === null ? [] : [`  ${pluginHint}`]),
+        ]),
       },
     );
   }
@@ -1265,7 +1400,7 @@ async function printCandidateList(
     return;
   }
   const { lines, summaryLength } = renderCandidateList({
-    url: input,
+    command: addCommand(input, opts.ref),
     upstream: parsed.upstream,
     ref,
     commit,
@@ -1312,13 +1447,13 @@ async function printCandidateList(
     // `wholePlugins` to be non-empty, and neither changes in between.
     const firstPlugin = skillPlugins[0] ?? wholePlugins[0]!.plugin;
     console.log(
-      `  one plugin:   ${safe(shellCommand([PRODUCT_NAME, "add", input, "--list", "--path", firstPlugin.source]))}`,
+      `  one plugin:   ${safe(shellCommand([...addCommand(input, opts.ref), "--list", ...pluginSelector(firstPlugin.source)]))}`,
     );
   }
   const scopeArgs =
-    scope === "repository" ? [] : ["--path", scope.plugin.source];
+    scope === "repository" ? [] : pluginSelector(scope.plugin.source);
   console.log(
-    `  everything:   ${safe(shellCommand([PRODUCT_NAME, "add", input, "--list", ...scopeArgs, "--json"]))}`,
+    `  everything:   ${safe(shellCommand([...addCommand(input, opts.ref), "--list", ...scopeArgs, "--json"]))}`,
   );
 }
 
@@ -1386,6 +1521,9 @@ function printCandidateListJson(
             skills: plugin.skillDirs.length,
             installable: whole !== undefined,
             description: whole?.description ?? null,
+            ...(whole?.mcpServers !== undefined && {
+              mcpServers: whole.mcpServers,
+            }),
             skillSubpaths: discovery.candidates
               .filter(
                 (candidate) =>

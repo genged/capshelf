@@ -151,16 +151,24 @@ interface AddOptions {
   as?: string;
   ref?: string;
   path?: string;
+  plugin?: boolean;
   list?: boolean;
 }
 
-const REMOTE_ONLY_FLAGS = ["--as", "--ref", "--path", "--list"] as const;
+const REMOTE_ONLY_FLAGS = [
+  "--as",
+  "--ref",
+  "--path",
+  "--plugin",
+  "--list",
+] as const;
 
 function assertNoRemoteOnlyFlags(opts: AddOptions, subject: string): void {
   for (const [flag, value] of [
     ["--as", opts.as],
     ["--ref", opts.ref],
     ["--path", opts.path],
+    ["--plugin", opts.plugin],
     ["--list", opts.list],
   ] as const) {
     if (value !== undefined) {
@@ -212,6 +220,10 @@ export function registerAdd(program: Command): void {
     .option(
       "--path <subpath>",
       "repository subdirectory to install (remote URL only)",
+    )
+    .option(
+      "--plugin",
+      "install the repository root as a whole plugin (remote URL only)",
     )
     .option("--list", "list a repository's skills and exit (remote URL only)")
     .option("--json", "output JSON")
