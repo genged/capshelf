@@ -71,7 +71,8 @@ Every command that writes a managed path first checks that the path stays inside
 Item names of every kind reject control characters (C0, DEL, and C1),
 backslashes, a leading `/` or `-`, and `.` or `..` path segments. Copy-item
 trees accept regular files only. Symlinks, Git links, and special filesystem objects are refused at
-both working-tree and committed-object boundaries. A symlink refusal adds a
+both working-tree and committed-object boundaries. An item from a repository
+URL has one exception. See Links in a remote item. A symlink refusal adds a
 hint. The usual cause is a dependency install, for example `node_modules` from
 pnpm. The fix is to delete the path or to ignore it with a `.gitignore` inside
 the item. In an installed item, a symlink that Git can see is an extra path:
@@ -242,7 +243,7 @@ registered.
 | `show <item>` | print metadata + content for one item, including relations and current/locked declared needs, plus runtime target coverage for MCP and subagents; `--target` narrows to one runtime | implemented |
 | `search <query...>` | search available items (data repo + system) and bundles by name, tags, description, and content; supports `--kind` and `--json`; zero matches exit 0 | implemented |
 | `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches every tracked remote repository and reports which remote items moved | implemented |
-| `add [item]` | install a new item from the bound data repo, materializing exactly what the pin contains; with no item, opens the interactive picker (see The picker); MCP and subagent installs report per-runtime target coverage; an already-installed standalone item is a byte- and lock-stable no-op; `--local` installs a clone-local copy item; `--yes` authorizes collateral fragment-output loss for a new fragment, standalone or expanded from a bundle; a ref whose first segment is not an item kind is refused with exit 3 and the supported kinds, because `owner/repo` shorthand is shaped exactly like `kind/name`; a repository URL instead of a ref installs a skill or a whole plugin from outside the shelf, with `--as`, `--ref`, `--path`, and `--list`. A plugin that runs a hook or an MCP server, or has an `unknown` entry, asks for consent, and `--yes` gives it | implemented |
+| `add [item]` | install a new item from the bound data repo, materializing exactly what the pin contains; with no item, opens the interactive picker (see The picker); MCP and subagent installs report per-runtime target coverage; an already-installed standalone item is a byte- and lock-stable no-op; `--local` installs a clone-local copy item; `--yes` authorizes collateral fragment-output loss for a new fragment, standalone or expanded from a bundle; a ref whose first segment is not an item kind is refused with exit 3 and the supported kinds, because `owner/repo` shorthand is shaped exactly like `kind/name`; a repository URL instead of a ref installs a skill or a whole plugin from outside the shelf, with `--as`, `--ref`, `--path`, `--plugin`, and `--list`. A plugin that runs a hook or an MCP server, or has an `unknown` entry, asks for consent, and `--yes` gives it | implemented |
 | `rm <item>` | remove a locked data item and report every output it reconciled; clean reproducible content is prompt-free, while local edits, modes, extra paths, subagent drift, and fragment comment loss require consent or `--yes` | implemented |
 | `get-path <item>` | print the editable path. It finds the item in project or local scope. It refuses an item that both locks hold. Subagents and MCP support `--target`, while `--output` returns the corresponding runtime output. `--json` adds `scope` (`project` or `local`) | implemented |
 | `apply [<item>]` | reconcile project and local files with lockfiles after a full-set destructive preflight; a failing fragment target aborts every write, while an unresolvable copy or subagent item is reported and the rest still converge (exit 1); supports `--local`, `--dry-run`, and `--yes` | implemented |
@@ -274,7 +275,7 @@ there is no separate `bundle` verb family. See Bundles below.
   destructive changes that preflight lists, and the plugin consent points. It
   never bypasses path safety, source cleanliness, fragment collisions, stale
   promotion, or transaction checks.
-- `--as`, `--ref`, `--path`, `--list` — supported by `add`, and only when its
+- `--as`, `--ref`, `--path`, `--plugin`, `--list` — supported by `add`, and only when its
   argument is a repository URL. Each one is refused with exit 3 on a shelf item
   ref, because it would otherwise read as accepted and be ignored.
 - `--check-upstream`: supported by `status`. It is one of the five network
@@ -834,11 +835,15 @@ both from the pinned tree:
 | entry | read from |
 |---|---|
 | hooks | `hooks/hooks.json`, and the file that the manifest `hooks` field names |
-| MCP servers | `.mcp.json`, and the manifest `mcpServers` object |
+| MCP servers | `.mcp.json`, and the manifest `mcpServers` field: an object, a path to a JSON file, or a list of these |
 
 The manifest `hooks` file adds to `hooks/hooks.json`. It does not replace it.
 The `runs` block shows each hook with its event, its command, and its
-matcher, and each MCP server with its name and its command. Capshelf
+matcher. It shows each MCP server with its name and its command, or its URL
+when the server has no command. Under each row, it shows the `type`, `url`,
+`args`, and `headersHelper` values that the row leaves out. It shows the names
+in `env`, and the names of the other settings. It never shows a value from
+`env` or `headers`, because that value can be a secret. Capshelf
 quotes each argument of an MCP command for a POSIX shell, so the argument
 boundaries show:
 
@@ -850,9 +855,11 @@ boundaries show:
 
 A plugin that runs nothing shows `runs      no hooks, no MCP servers`.
 Capshelf does not guess. Some declarations cannot be read: a file that does
-not parse, a manifest path outside the plugin, or a symlinked default file.
+not parse, a file that holds a `__proto__` key, a manifest path outside the plugin, or a symlinked default file.
 Each one shows as `unknown: <path> could not be read`. An unknown entry
-never reads as "no hooks". Capshelf never follows a symlink. A symlink at a
+never reads as "no hooks". For an item from a repository URL, capshelf
+resolves the links before it reads the declarations. See Links in a remote
+item. In all other cases, capshelf never follows a symlink. A symlink at a
 declaration path, or at a directory above one such as `hooks/` or
 `.claude-plugin/`, is one unknown entry for that path. The match folds case
 and Unicode form, so a `HOOKS` symlink counts for `hooks/hooks.json`.
@@ -889,10 +896,11 @@ There are three consent points:
    runs a hook or an MCP server, or has an `unknown` entry. `add <url>` asks for every install, and its
    prompt shows the same `runs` block.
 2. **Pin move.** A shelf `update` asks when the new tree runs an entry that
-   the old tree did not. An entry is one hook (event, matcher, and command)
-   or one MCP server (name, command, and each argument). A changed
-   command is a new entry. A
-   removed entry asks nothing. A remote `update` asks for every pin move,
+   the old tree did not. An entry is one hook (event, matcher, and all its
+   settings) or one MCP server (name and all its settings). A change to any
+   setting, such as `headersHelper` or an `env` value, is a new entry. The
+   order of the keys and the file of the entry do not count. A removed entry
+   asks nothing. A remote `update` asks for every pin move,
    and its prompt shows the new entries.
 3. **Project scope.** `add plugins/<name>` in project scope, `move --to
    project`, and `share --adopt --to project` ask, because the project commit
@@ -2118,6 +2126,7 @@ record. The same command installs a whole plugin. See Whole plugins below.
 |---|---|
 | `capshelf add <url> [--as <name>] [--ref <ref>] [--path <subpath>]` | resolve, print the facts, ask once, install, record |
 | `capshelf add <url> --path <plugin>` | the same for a whole plugin directory. `--as` refuses |
+| `capshelf add <url> --plugin` | the same for a plugin whose root is the repository root. `--as` refuses |
 | `capshelf add <url> --list` | print the repository's plugins and skills and exit 0. Install nothing and leave the project unchanged. The clone cache is created or fetched |
 | `capshelf update skills/<name>` or `plugins/<name>` | move the pin to what the cache already holds, then apply. No network |
 | `capshelf status --check-upstream` | fetch every tracked repository and report which pins moved |
@@ -2164,7 +2173,7 @@ author published. Its unit comes from the shape of the repository:
 |---|---|
 | a catalog of plugins, each with `.claude-plugin/plugin.json` | plugins |
 | no catalog: skill folders, or `SKILL.md` at the root | skills |
-| a catalog whose entries list skills (a `skills` array, or source `./`) | skills |
+| a catalog whose entries list skills (a `skills` array, or source `./`) | skills. `--plugin` installs a root plugin |
 | catalog plugins with no `.claude-plugin/plugin.json` (Codex only) | the skills of those plugins |
 | plugins and skills that no plugin holds | two sections, plugins first |
 | a capshelf shelf | skills |
@@ -2203,8 +2212,26 @@ with no plugin grouping at all, the same in a terminal and in a pipe.
 One exception applies. An entry with a `skills` array can name a plugin
 directory that holds a regular `.claude-plugin/plugin.json`. Claude Code
 loads that directory as a plugin, so capshelf counts it as a plugin too. Its
-`skills` paths are read relative to the plugin directory. The repository root
-never counts as a plugin.
+`skills` paths are read relative to the plugin directory. This exception
+does not apply to the repository root.
+
+`--list` shows the repository root as a plugin when all of these are true:
+
+- The root holds `.claude-plugin/plugin.json` as a regular file.
+- The root holds no `SKILL.md`.
+- A Claude catalog entry has the source `./` or `.` and no `skills` array, or the
+  repository has no catalog file.
+
+The root plugin has the source `.`, and `--list` names its MCP servers. The
+picker does not offer the root plugin, and its skills stay on offer. The root
+plugin adds no skill to this offer. A manifest `skills` path can name more
+skills, and only `--list --plugin` shows them. A skill directory inside a
+subdirectory plugin stays with that plugin. Only `--plugin` installs the root
+plugin. When a link or a submodule blocks that install, `--list` warns and
+does not suggest `--plugin`.
+
+When you install one skill of a root plugin that has MCP servers, capshelf
+warns that the skill install does not include them.
 
 A catalog entry that names a bare directory, with no leading `./`, resolves
 only against that catalog document's own `metadata.pluginRoot`. With no
@@ -2278,7 +2305,9 @@ whole. Its header line then adds `plugin <name>` and the manifest
 description. Such a plugin gets its header even when it holds no skill. The
 `found` line then counts the unit of the picker. An `install a whole plugin`
 line names the first such plugin. A listing with no such plugin has no
-`install a whole plugin` line:
+`install a whole plugin` line. A root plugin has its own line, which names
+`--plugin`. The `found` line counts its skills, because the picker offers
+them:
 
 ```text
   repo      https://github.com/acme/tools
@@ -2346,8 +2375,21 @@ directory with no `.claude-plugin/plugin.json` refuses:
   capshelf installs a whole plugin only when it holds .claude-plugin/plugin.json
 ```
 
-The repository root is never read as a plugin this way. `--path .` keeps
-its plain behavior even when the root itself carries a plugin manifest.
+`--path .` never installs a plugin. It installs the skill whose `SKILL.md` is
+at the root. `--plugin` installs the repository root as a whole plugin:
+
+```bash
+capshelf add https://github.com/acme/root-plugin --plugin
+```
+
+The root must hold `.claude-plugin/plugin.json`. No catalog entry is
+necessary, and a root `SKILL.md` does not change the result. Capshelf copies
+the files in the Git tree at that commit, the same as for a subdirectory
+plugin. The copy includes the folders for other runtimes. It leaves out a
+root `.capshelf.yml`. It copies a safe link as a file and refuses other
+links and submodules. See Links in a remote item. `--plugin`
+refuses a subpath other than `.`. `--list --plugin` lists only the root
+plugin.
 
 Two rows chosen in one `add` that would install under the same name also
 refuse, before any project write. A plugin installs to the same folder as a
@@ -2374,7 +2416,10 @@ Three more top-level arrays sit beside `skills`, always, even when empty.
 `catalogs`, `ships`, and a `skills` count. Each row also has `installable`,
 `description`, and `skillSubpaths`. `installable` is true when the directory
 holds a regular `.claude-plugin/plugin.json`, so `--path <source>` installs
-the whole plugin. `description` is the description in that manifest, or
+the whole plugin. When `source` is `.`, use `--plugin` in place of `--path`.
+The row of an installable root plugin also has `mcpServers`, a list of server
+names. `installable` is false when a link or a submodule blocks the root
+install. `description` is the description in that manifest, or
 null. `skillSubpaths` lists the subpaths of the skill rows that the plugin
 holds. `skipped` has one row per catalog
 entry discovery could not read, with a `reason`. `warnings` has one row per
@@ -2742,8 +2787,38 @@ The adopt copies the plugin directory only, so it warns:
   you are copying someone else's work into your shelf. Check the terms yourself.
 ```
 
-A plugin that holds a Git symlink cannot be installed. The refusal comes
-before the prompt and before any project write.
+An ignore rule can hide an installed file, for example a tracked
+`dist/server.js` under a `dist/` rule in the plugin. The data repo would not
+get this file. `share --adopt` then refuses with exit 3, names the files, and
+keeps the remote row. Remove the rule, then retry. A file that you deleted
+does not cause a refusal. Capshelf cannot always read the pinned files. The
+clone cache can be missing, or upstream can have rewritten its history. The
+adopt then refuses if a rule hides any file in the installed folder, also a
+file that you added. Remove the rule or move the file, then retry. These rules
+also apply to a remote skill.
+
+#### Links in a remote item
+
+A repository can hold a symlink such as `CLAUDE.md -> AGENTS.md`. For a skill
+or a plugin from a repository URL, capshelf installs a copy of the target
+file. A link to a directory becomes a copy of that directory. Each copy
+changes when its target changes upstream. The installed item holds no link.
+After `share --adopt`, the shelf holds regular files too.
+
+Capshelf reads the target from the same Git commit. It does not follow a link
+on disk. These cases refuse before the prompt and before any project write:
+
+- A link points outside the item, or has an absolute target.
+- A link points to no file in the item.
+- Links make a loop.
+- A link target is longer than 4,096 bytes, or a copied path is longer than
+  512 characters.
+- Directory links nest more than 40 levels.
+- The links of one item need more than 10,000 copied files and followed links,
+  or too many steps to resolve.
+- The item holds a submodule.
+
+A shelf item cannot hold a symlink. This rule did not change.
 
 ### Claude plugins
 

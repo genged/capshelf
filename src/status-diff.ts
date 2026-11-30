@@ -19,13 +19,13 @@ import {
 import type { CopyDirectoryItemKind, ItemKind } from "./master";
 import { installedPath } from "./installed";
 import type { RowSource } from "./status-core";
+import { regularTreeEntries } from "./tree-links";
 import { remoteCacheState } from "./remote-cache";
 import { remoteTreeSource } from "./remote-discovery";
 import { contentSourceOrNull, gitTreeSource, isGitTree } from "./item-source";
 import type { ContentSource } from "./item-source";
 import { findSystemItem } from "./bundled";
 import {
-  assertRegularBlobEntries,
   catFileBlobs,
   isolatedNoIndexDiff,
   sourceRead,
@@ -698,7 +698,7 @@ async function expectedFileEntriesForCopyItem(
   } catch {
     throw new Error(missingSourceCommitMessage(repo, commit, opts.manifest));
   }
-  assertRegularBlobEntries(entries, itemRoot);
+  entries = await regularTreeEntries(opts.source, entries, opts.memo);
   return entries
     .map((entry) => ({
       rel: posix.relative(itemRoot, entry.path),

@@ -5,7 +5,7 @@
  */
 import { basename, posix } from "node:path";
 import { isSafeItemName, isSafeItemRoot } from "./assert";
-import { PreconditionError } from "./errors";
+import { PreconditionError, firstErrorLine } from "./errors";
 import {
   catFileBlobs,
   literalPathspec,
@@ -17,6 +17,7 @@ import { extractFrontmatter, parseFrontmatter } from "./metadata";
 import { itemTreeEntriesAtCommit } from "./pin";
 import { collectPluginFacts } from "./plugin-facts";
 import type { SkillPluginFacts } from "./plugin-facts";
+import { pluginRunsAtCommit } from "./plugin-runs";
 import {
   describePluginDirectory,
   discoverPlugins,
@@ -83,8 +84,11 @@ export interface PickerOffer {
 }
 
 export function pickerOffer(discovery: RemoteDiscovery): PickerOffer {
+  // Only `--plugin` installs the root plugin, so its skills stay on offer.
   const wholeBySource = new Map(
-    (discovery.wholePlugins ?? []).map((whole) => [whole.source, whole]),
+    (discovery.wholePlugins ?? [])
+      .filter((whole) => whole.source !== ".")
+      .map((whole) => [whole.source, whole]),
   );
   const plugins: OfferedPlugin[] = [];
   for (const plugin of discovery.plugins) {
@@ -125,10 +129,21 @@ export async function discoverRemoteSkills(
 
   const pluginSkillDirs = new Set<string>();
   for (const plugin of inventory.plugins) {
+    if (plugin.source === ".") continue;
     for (const dir of plugin.skillDirs) {
       pluginSkillDirs.add(dir);
       if (!found.has(dir)) found.set(dir, "marketplace");
     }
+  }
+  // The root plugin groups skills that are already on offer and adds none, so
+  // plain `add <url>` keeps its set. `--list --plugin` shows the full set.
+  const plugins = inventory.plugins.map((plugin) =>
+    plugin.source === "."
+      ? { ...plugin, skillDirs: plugin.skillDirs.filter((d) => found.has(d)) }
+      : plugin,
+  );
+  for (const plugin of plugins) {
+    for (const dir of plugin.skillDirs) pluginSkillDirs.add(dir);
   }
 
   const candidates = await describeCandidates(
@@ -147,7 +162,7 @@ export async function discoverRemoteSkills(
     const facts = await collectPluginFacts(
       repo,
       entries,
-      inventory.plugins,
+      plugins,
       pluginSkillDirs,
     );
     for (const candidate of candidates) {
@@ -158,11 +173,59 @@ export async function discoverRemoteSkills(
 
   return {
     candidates,
-    plugins: inventory.plugins,
+    plugins,
     skipped: inventory.skipped,
     warnings: inventory.warnings,
     wholePlugins: inventory.wholePlugins,
   };
+}
+
+/** Reads the root tree the way an install does, so it throws when one would. */
+export async function rootMcpServers(
+  repo: string,
+  commit: string,
+): Promise<string[]> {
+  const entries = await itemTreeEntriesAtCommit(
+    remoteTreeSource(repo, commit, "."),
+    "plugins",
+  );
+  const runs = await pluginRunsAtCommit(repo, entries);
+  return [...new Set(runs.mcpServers.map((server) => server.name))];
+}
+
+/**
+ * A root that cannot install leaves `wholePlugins`, so `--list` does not
+ * suggest `--plugin` for it.
+ */
+export async function checkRootPlugin(
+  repo: string,
+  commit: string,
+  discovery: RemoteDiscovery,
+): Promise<RemoteDiscovery> {
+  const wholePlugins = discovery.wholePlugins ?? [];
+  if (!wholePlugins.some((whole) => whole.source === ".")) return discovery;
+  try {
+    const mcpServers = await rootMcpServers(repo, commit);
+    return {
+      ...discovery,
+      wholePlugins: wholePlugins.map((whole) =>
+        whole.source === "." ? { ...whole, mcpServers } : whole,
+      ),
+    };
+  } catch (error) {
+    if (!(error instanceof PreconditionError)) throw error;
+    return {
+      ...discovery,
+      wholePlugins: wholePlugins.filter((whole) => whole.source !== "."),
+      warnings: [
+        ...discovery.warnings,
+        {
+          path: ".",
+          message: `cannot be installed as a whole plugin: ${firstErrorLine(error)}`,
+        },
+      ],
+    };
+  }
 }
 
 export async function candidateAtSubpath(
@@ -220,6 +283,13 @@ export async function candidateAtSubpath(
   return candidate;
 }
 
+export interface PluginScope {
+  plugin: DiscoveredPlugin;
+  candidates: RemoteSkillCandidate[];
+  warnings: DiscoveryWarning[];
+  whole: WholePlugin | null;
+}
+
 /**
  * `warnings` adds `describePluginDirectory`'s own only on the manifest-only
  * fallback, since the cataloged branch's are already in `inventory.warnings`.
@@ -229,16 +299,32 @@ export async function pluginAtSubpath(
   commit: string,
   subpath: string,
   repoName?: string,
-): Promise<{
-  plugin: DiscoveredPlugin;
-  candidates: RemoteSkillCandidate[];
-  warnings: DiscoveryWarning[];
-  whole: WholePlugin | null;
-} | null> {
-  // The repository root is never a plugin: a catalog source of "." is legacy,
-  // and a root manifest must not turn `--path .` into a plugin lookup.
+): Promise<PluginScope | null> {
+  // Only `--plugin` reads the root as a plugin. A root manifest must not turn
+  // `--path .` into a plugin lookup.
   if (subpath === ".") return null;
+  return await pluginScopeAt(repo, commit, subpath, repoName);
+}
 
+/**
+ * The flag names the root, so no catalog entry is needed. Null when the root
+ * has no regular Claude manifest, because only that installs whole.
+ */
+export async function pluginAtRoot(
+  repo: string,
+  commit: string,
+  repoName?: string,
+): Promise<PluginScope | null> {
+  const scope = await pluginScopeAt(repo, commit, ".", repoName);
+  return scope === null || scope.whole === null ? null : scope;
+}
+
+async function pluginScopeAt(
+  repo: string,
+  commit: string,
+  subpath: string,
+  repoName?: string,
+): Promise<PluginScope | null> {
   const entries = await lsTreeEntriesForPathspecs(repo, commit, [
     literalPathspec("."),
   ]);
@@ -292,8 +378,8 @@ async function pluginOwningSkillDir(
   );
   if (cataloged !== undefined) return cataloged;
 
-  // The repository root is never a plugin, matching `discoverRemoteSkills`, so
-  // a root manifest gives `skills/<x>` no plugin.
+  // `discoverPlugins` decides when the root is a plugin, so this fallback
+  // never does.
   const pluginDir = pluginDirFromSkillPath(subpath);
   if (
     pluginDir === null ||
@@ -407,7 +493,7 @@ export function remoteTreeSource(
   commit: string,
   itemRoot: string,
 ): GitTreeSource {
-  return { kind: "git-tree", repo, commit, itemRoot };
+  return { kind: "git-tree", repo, commit, itemRoot, resolveLinks: true };
 }
 
 function skillDirectories(entries: readonly GitTreeEntry[]): Set<string> {

@@ -49,7 +49,7 @@ describe("readPluginRuns", () => {
         "hooks/hooks.json": hooksJson("SessionStart", "bash a.sh", "startup"),
       }),
     );
-    expect(runs.hooks).toEqual([
+    expect(runs.hooks).toMatchObject([
       {
         event: "SessionStart",
         matcher: "startup",
@@ -96,7 +96,7 @@ describe("readPluginRuns", () => {
         ".mcp.json": '{"srv":{"command":"docker","args":["run"]}}',
       }),
     );
-    expect(flat.mcpServers).toEqual([
+    expect(flat.mcpServers).toMatchObject([
       {
         name: "srv",
         command: "docker",
@@ -127,6 +127,50 @@ describe("readPluginRuns", () => {
       source: ".claude-plugin/plugin.json",
     });
   });
+  test("a manifest mcpServers path, and a list of paths and objects", async () => {
+    const path = await readPluginRuns(
+      reader({
+        ".claude-plugin/plugin.json": '{"name":"p","mcpServers":"./mcp.json"}',
+        "mcp.json":
+          '{"mcpServers":{"web":{"type":"streamable-http","url":"https://x/mcp"}}}',
+      }),
+    );
+    expect(path).toMatchObject({
+      hooks: [],
+      mcpServers: [
+        {
+          name: "web",
+          command: null,
+          args: [],
+          url: "https://x/mcp",
+          source: "mcp.json",
+        },
+      ],
+      unknown: [],
+    });
+    const list = await readPluginRuns(
+      reader({
+        ".claude-plugin/plugin.json":
+          '{"name":"p","mcpServers":["./a.json",{"b":{"command":"node"}}]}',
+        "a.json": '{"a":{"command":"docker"}}',
+      }),
+    );
+    expect(list.mcpServers.map((s) => [s.name, s.source])).toEqual([
+      ["a", "a.json"],
+      ["b", ".claude-plugin/plugin.json"],
+    ]);
+    expect(list.unknown).toEqual([]);
+  });
+  test("a manifest that names .mcp.json lists each server once", async () => {
+    const runs = await readPluginRuns(
+      reader({
+        ".claude-plugin/plugin.json": '{"name":"p","mcpServers":"./.mcp.json"}',
+        ".mcp.json": '{"srv":{"command":"docker"}}',
+      }),
+    );
+    expect(runs.mcpServers.map((server) => server.name)).toEqual(["srv"]);
+    expect(runs.unknown).toEqual([]);
+  });
   test("an unreadable declaration is unknown, never 'no hooks'", async () => {
     const cases: Array<Record<string, string>> = [
       {
@@ -138,6 +182,15 @@ describe("readPluginRuns", () => {
       },
       { ".claude-plugin/plugin.json": '{"name":"p","hooks":"./missing.json"}' },
       { ".claude-plugin/plugin.json": '{"name":"p","hooks":42}' },
+      {
+        ".claude-plugin/plugin.json":
+          '{"name":"p","mcpServers":"../outside.json"}',
+      },
+      {
+        ".claude-plugin/plugin.json":
+          '{"name":"p","mcpServers":"./missing.json"}',
+      },
+      { ".claude-plugin/plugin.json": '{"name":"p","mcpServers":[42]}' },
       { ".claude-plugin/plugin.json": "{bad" },
       {
         ".claude-plugin/plugin.json": '{"name":"p"}',
@@ -250,6 +303,8 @@ describe("newRunsEntries", () => {
     type: "command",
     command,
     source: "hooks/hooks.json",
+    details: [],
+    fingerprint: "",
   });
   const runs = (...commands: string[]) => ({
     hooks: commands.map(hook),
@@ -281,7 +336,15 @@ describe("newRunsEntries", () => {
     const server = (args: string[]) => ({
       hooks: [],
       mcpServers: [
-        { name: "s", command: "sh", args, url: null, source: ".mcp.json" },
+        {
+          name: "s",
+          command: "sh",
+          args,
+          url: null,
+          source: ".mcp.json",
+          details: [],
+          fingerprint: "",
+        },
       ],
       unknown: [],
     });
@@ -298,6 +361,8 @@ describe("newRunsEntries", () => {
         args: ["-c", "echo ready", "; touch /tmp/pwn"],
         url: null,
         source: ".mcp.json",
+        details: [],
+        fingerprint: "",
       }),
     ).toBe("sh -c 'echo ready' '; touch /tmp/pwn'");
   });
@@ -352,7 +417,7 @@ describe("pluginRunsAtCommit", () => {
       "bash a.sh",
       "bash b.sh",
     ]);
-    expect(runs.mcpServers).toEqual([
+    expect(runs.mcpServers).toMatchObject([
       {
         name: "srv",
         command: "docker",
@@ -389,6 +454,30 @@ describe("pluginRunsAtCommit", () => {
 
     expect(runs.unknown).toEqual(["missing.json could not be read"]);
     expect(runsHaveEntries(runs)).toBe(true);
+  });
+
+  test("a manifest MCP path gets the same checks as a hook path", async () => {
+    const repo = await tempRepo("capshelf-plugin-runs-commit-mcp-path-");
+    const pluginDir = join(repo, "plugins", "p");
+    await mkdir(join(pluginDir, ".claude-plugin"), { recursive: true });
+    await writeFile(
+      join(pluginDir, ".claude-plugin", "plugin.json"),
+      JSON.stringify({ name: "p", mcpServers: "./mcp.json" }),
+    );
+    await writeFile(join(pluginDir, "MCP.json"), "{}");
+    await commitAll(repo, "plugin p");
+
+    const entries = await itemTreeEntriesAtCommit(
+      gitTreeSource({ repo, kind: "plugins", name: "p", commit: "HEAD" }),
+      "plugins",
+    );
+    const runs = await pluginRunsAtCommit(repo, entries);
+
+    expect(runs.mcpServers).toEqual([]);
+    expect(runs.unknown).toEqual([
+      "mcp.json could not be read",
+      "MCP.json differs only in case from mcp.json; capshelf does not read it",
+    ]);
   });
 
   test("a non-regular tree entry at a default path is unknown, not absent", async () => {
@@ -673,7 +762,7 @@ describe("pluginRunsOnDisk", () => {
     const runs = await pluginRunsOnDisk(dir);
 
     expect(runs.hooks.map((h) => h.command)).toEqual(["bash stop.sh"]);
-    expect(runs.mcpServers).toEqual([
+    expect(runs.mcpServers).toMatchObject([
       {
         name: "web",
         command: null,

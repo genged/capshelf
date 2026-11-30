@@ -172,7 +172,7 @@ function regularFilesUnder(
   entries: readonly GitTreeEntry[],
   dir: string,
 ): GitTreeEntry[] {
-  const prefix = `${dir}/`;
+  const prefix = pluginPath(dir, "");
   return entries.filter((e) => isRegularFile(e) && e.path.startsWith(prefix));
 }
 
@@ -346,7 +346,7 @@ export async function collectPluginFactsWithLimits(
       }
       // Skip workflow paths under the skill's own dir: already counted above,
       // and they overlap when a skill dir equals its plugin dir.
-      const skillPrefix = `${skillDir}/`;
+      const skillPrefix = pluginPath(skillDir, "");
       for (const workflowPath of unreadWorkflowPaths) {
         if (workflowPath.startsWith(skillPrefix)) continue;
         const why = unreadByPath.get(workflowPath);

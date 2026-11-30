@@ -5,7 +5,6 @@ import { dirname, join, posix } from "node:path";
 import { PreconditionError } from "./errors";
 import { isErrno } from "./fs-utils";
 import {
-  assertRegularBlobEntries,
   literalPathspec,
   lsTreeEntriesForPathspecs,
   catFileBlobs,
@@ -41,6 +40,7 @@ import type { ItemKind } from "./master";
 import { gitTreeSource } from "./item-source";
 import type { GitTreeSource } from "./item-source";
 import type { GitFileMode } from "./merge-tree";
+import { regularTreeEntries } from "./tree-links";
 
 /**
  * Identity comes from committed names, modes, and blob ids, so working-tree
@@ -138,15 +138,15 @@ export async function itemTreeEntriesAtCommit(
   memo?: GitReadMemo,
 ): Promise<PinTreeEntry[]> {
   const itemRoot = source.itemRoot;
-  const raw = await lsTreeEntriesForPathspecs(
+  const committed = await lsTreeEntriesForPathspecs(
     source.repo,
     source.commit,
     itemTreePathspecs(source, kind),
     { memo },
   );
-  // Refuse gitlinks and symlinks up front so a pin never names something
-  // materialization can't write.
-  assertRegularBlobEntries(raw, itemRoot);
+  // Refuse gitlinks and unresolved symlinks up front so a pin never names
+  // something materialization can't write.
+  const raw = await regularTreeEntries(source, committed, memo);
   const entries: PinTreeEntry[] = [];
   for (const entry of raw) {
     const rel = itemRelativePath(itemRoot, entry);

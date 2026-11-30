@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { atomicWriteFile, ensureDir, lstatOrNull } from "../fs-utils";
 import { dataRepoScope } from "../path-safety";
 import { basename, dirname, join, relative } from "node:path";
@@ -28,7 +28,7 @@ import {
   saveLock,
 } from "../lock";
 import type { DataLockEntryV4, Lock } from "../lock";
-import { pinItemAtCommit } from "../pin";
+import { itemTreeEntriesAtCommit, pinItemAtCommit } from "../pin";
 import type { PinnedSource } from "../pin";
 import { gitTreeSource } from "../item-source";
 import { assertCommittedTreeEqualsCandidate } from "../promote-proof";
@@ -38,6 +38,7 @@ import {
   isCopyDirectoryItemKind,
   itemRepoRelPath,
   PLUGIN_MANIFEST_REL,
+  isMetadataSidecarPath,
 } from "../master";
 import type {
   CopyDirectoryItemKind,
@@ -74,8 +75,9 @@ import {
 import type { PreviousOwnerRecord } from "../previous-owner";
 import { remoteCacheState } from "../remote-cache";
 import { assertNotPulledSkill } from "../remote-refusal";
-import { findLicense } from "../remote-discovery";
+import { findLicense, remoteTreeSource } from "../remote-discovery";
 import { loadRemotesLock, remoteKey } from "../remotes-lock";
+import type { RemoteItemKind } from "../remotes-lock";
 import { assertSkillTargetFree } from "../skill-target";
 import { confirmPluginConsent } from "../plugin-consent";
 import { itemPluginRunsFromFiles } from "../plugin-runs";
@@ -349,6 +351,9 @@ export async function shareCopyItem(
   }
   const checkCandidate = installsAtSkillTarget(kind)
     ? async (candidate: AdoptionCandidate): Promise<void> => {
+        if (owner?.kind === "remote") {
+          await assertAdoptKeepsPinnedFiles(project, kind, name, candidate);
+        }
         const approved = await checkPluginShareCandidate(
           project,
           kind,
@@ -484,6 +489,65 @@ export async function shareCopyItem(
   printRuntimeWarnings(runtimeWarnings);
   printPrivateDotenvWarnings(adopted.privateDotenvWarnings);
   if (!opts.suppressGuidance) await printShareUpstreamGuidance(dataRepo);
+}
+
+/**
+ * An ignore rule can hide a file that the remote pin installed, and `git add`
+ * in the data repo would skip it too. Refuse while the remote row still owns
+ * it. A file that the user deleted is not on disk, so it does not refuse.
+ */
+async function assertAdoptKeepsPinnedFiles(
+  project: string,
+  kind: RemoteItemKind,
+  name: string,
+  candidate: AdoptionCandidate,
+): Promise<void> {
+  const entry = (await loadRemotesLock(project)).items[remoteKey(kind, name)];
+  if (entry === undefined) return;
+  const files = candidate.files.filter(
+    (file) => !isMetadataSidecarPath(file.path),
+  );
+  // The cache can be gone, and upstream can have rewritten the pinned commit.
+  // Every installed file then counts, so this needs neither of them.
+  const cache = remoteCacheState(entry.upstream);
+  const pinned = await itemTreeEntriesAtCommit(
+    remoteTreeSource(cache.path, entry.sourceCommit, entry.subpath),
+    kind,
+  ).catch(() => null);
+  const installed =
+    pinned?.map((file) => file.path) ??
+    (await installedFilePaths(candidate.path));
+  const kept = new Set(files.map((file) => file.path));
+  const lost = installed.filter((path) => {
+    if (kept.has(path)) return false;
+    const info = lstatOrNull(join(candidate.path, ...path.split("/")));
+    return info !== null && info !== undefined;
+  });
+  if (lost.length === 0) return;
+  const shown = lost.slice(0, MAX_LOST_PATHS_SHOWN);
+  const more = lost.length - shown.length;
+  throw new PreconditionError(
+    `not adopting ${kind}/${name}: an ignore rule hides ${lost.length} installed ${lost.length === 1 ? "file" : "files"}, and the shelf would not get ${lost.length === 1 ? "it" : "them"}`,
+    {
+      hint: [
+        ...shown.map((path) => sanitizeDisplayText(path)),
+        ...(more > 0 ? [`and ${more} more`] : []),
+        "nothing changed. Remove the rule or move the files, then retry. Look in",
+        `the .gitignore files of ${candidate.path}${"\n"}  and, for --to project, in the ignore rules of the project`,
+      ].join("\n  "),
+    },
+  );
+}
+
+const MAX_LOST_PATHS_SHOWN = 20;
+
+async function installedFilePaths(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)))
+    .filter((path) => !isMetadataSidecarPath(path))
+    .sort();
 }
 
 async function finishInterruptedAdopt(input: {

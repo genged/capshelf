@@ -358,7 +358,7 @@ test('candidateAtSubpath(".") never attaches plugin facts from a root manifest',
   expect(candidate.plugin).toBeUndefined();
 });
 
-test("a root manifest gives skills/<x> no plugin facts at --path or in the listing", async () => {
+test("a root manifest with no catalog gives skills/<x> the root plugin at --path and in the listing", async () => {
   const repo = await tempRepo("capshelf-discovery-root-manifest-skill-");
   await skillAt(repo, "skills/x", "X");
   await mkdir(join(repo, ".claude-plugin"), { recursive: true });
@@ -369,11 +369,11 @@ test("a root manifest gives skills/<x> no plugin facts at --path or in the listi
   await commitAll(repo, "root manifest with a layout skill");
   const candidate = await candidateAtSubpath(repo, "HEAD", "skills/x");
   expect(candidate.origin).toBe("skills");
-  expect(candidate.plugin).toBeUndefined();
+  expect(candidate.plugin?.plugin.source).toBe(".");
   const listed = await discoverRemoteSkills(repo, "HEAD");
-  expect(listed.candidates.map((c) => [c.subpath, c.plugin])).toEqual([
-    ["skills/x", undefined],
-  ]);
+  expect(
+    listed.candidates.map((c) => [c.subpath, c.plugin?.plugin.name]),
+  ).toEqual([["skills/x", "root-plugin"]]);
 });
 
 test("candidateAtSubpath fills manifest-only plugin facts for an uncataloged plugin's skill", async () => {

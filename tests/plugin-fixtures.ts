@@ -24,6 +24,34 @@ export interface PluginSpec {
   files?: Record<string, string>;
 }
 
+/**
+ * A vendor repository whose root is the plugin. Its manifest names the MCP
+ * file by path, and the server has a `url` and no `command`.
+ */
+export function rootPlugin(): PluginSpec {
+  return {
+    dir: ".",
+    skills: [
+      { name: "one", description: "One" },
+      { name: "two", description: "Two" },
+    ],
+    files: {
+      ".claude-plugin/plugin.json": JSON.stringify({
+        name: "rooted",
+        version: "1.0.0",
+        description: "Plugin at the root",
+        mcpServers: "./mcp.json",
+      }),
+      "mcp.json": JSON.stringify({
+        mcpServers: {
+          web: { type: "streamable-http", url: "https://mcp.example.com/mcp" },
+        },
+      }),
+      "README.md": "# rooted\n",
+    },
+  };
+}
+
 export async function writePlugins(
   repo: string,
   plugins: readonly PluginSpec[],

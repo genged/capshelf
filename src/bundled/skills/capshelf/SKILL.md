@@ -432,6 +432,7 @@ untouched, so a remote skill never migrates a project.
 | command | effect |
 |---|---|
 | `add <url> [--as <name>] [--ref <ref>] [--path <subpath>]` | resolve, print the facts, ask once, install, record |
+| `add <url> --plugin` | install the repository root as a whole plugin |
 | `add <url> --list` | print the repository's skills and exit 0; write nothing |
 | `status` | a `remote/` group, one row per remote skill, with the upstream, the ref, the pin, and the date of the last check |
 | `status --check-upstream` | fetch every tracked repository, record the check, and report which pins moved |

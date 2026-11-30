@@ -2,7 +2,6 @@
  * Lives outside `add-remote.ts` so `update.ts` can print the same facts block
  * without importing another command module.
  */
-import { PRODUCT_NAME } from "./identity";
 import { sanitizeDisplayText } from "./pick-core";
 import {
   CLAUDE_CATALOG_PATH,
@@ -13,6 +12,7 @@ import type {
   DiscoveredPlugin,
   PluginCatalog,
   PluginPart,
+  WholePlugin,
 } from "./plugin-discovery";
 import type { PluginFactReason, SkillPluginFacts } from "./plugin-facts";
 import { pickerOffer } from "./remote-discovery";
@@ -143,7 +143,8 @@ export interface CandidateListRender {
 }
 
 export function renderCandidateList(input: {
-  url: string;
+  /** The `add` command with its URL and `--ref`. */
+  command: readonly string[];
   upstream: string;
   ref: string;
   commit: string;
@@ -156,11 +157,11 @@ export function renderCandidateList(input: {
     `  commit    ${input.commit}`,
   ];
   if (input.scope === "repository") {
-    return renderRepositoryList(lines, input.url, input.discovery);
+    return renderRepositoryList(lines, input.command, input.discovery);
   }
   return renderPluginList(
     lines,
-    input.url,
+    input.command,
     input.discovery,
     input.scope.plugin,
   );
@@ -168,7 +169,7 @@ export function renderCandidateList(input: {
 
 function renderRepositoryList(
   lines: string[],
-  url: string,
+  command: readonly string[],
   discovery: RemoteDiscovery,
 ): CandidateListRender {
   const candidates = discovery.candidates;
@@ -188,17 +189,17 @@ function renderRepositoryList(
     }
     lines.push("");
     lines.push(
-      `  install one:   ${safe(shellCommand([PRODUCT_NAME, "add", url, "--path", candidates[0]!.subpath]))}`,
+      `  install one:   ${safe(shellCommand([...command, "--path", candidates[0]!.subpath]))}`,
     );
-    lines.push(
-      `  install some:  ${safe(shellCommand([PRODUCT_NAME, "add", url]))}`,
-    );
+    lines.push(`  install some:  ${safe(shellCommand(command))}`);
     return { lines, summaryLength: lines.length };
   }
 
   const offer = pickerOffer(discovery);
+  // The root plugin gets a header and an install line, but the picker does not
+  // offer it, so counts come from `offer`.
   const whole = new Map(
-    offer.plugins.map((offered) => [offered.plugin.source, offered.whole]),
+    (discovery.wholePlugins ?? []).map((entry) => [entry.source, entry]),
   );
   const skillPlugins = discovery.plugins.filter(hasSkills);
   const catalogsUsed = new Set<PluginCatalog>();
@@ -216,7 +217,7 @@ function renderRepositoryList(
 
   const catalogSuffix =
     catalogPaths.length > 0 ? `  (${catalogPaths.join(", ")})` : "";
-  if (whole.size > 0) {
+  if (offer.plugins.length > 0) {
     lines.push(`  found     ${unitCount(offer)}${catalogSuffix}`);
   } else {
     const inPlugins =
@@ -250,8 +251,12 @@ function renderRepositoryList(
   if (elsewhere !== null) lines.push(elsewhere);
   lines.push("");
   const firstWhole = offer.plugins[0]?.plugin;
+  const rootWhole = discovery.plugins.find(
+    (plugin) => plugin.source === "." && whole.has("."),
+  );
   const footer = [
-    ...(firstWhole === undefined ? [] : [wholePluginLine(url, firstWhole)]),
+    ...(firstWhole === undefined ? [] : [wholePluginLine(command, firstWhole)]),
+    ...(rootWhole === undefined ? [] : [wholePluginLine(command, rootWhole)]),
     CODEX_SKILLS_ONLY_LINE,
   ];
   if (candidates.length === 0 && whole.size === 0) {
@@ -285,6 +290,7 @@ function renderRepositoryList(
         ? ""
         : `   plugin ${safe(plugin.name)}${offered.description === null ? "" : `: ${safe(offered.description)}`}`;
     lines.push(`  ${safe(plugin.source)}${wholeLabel}${shipsSuffix}`);
+    lines.push(...mcpServersLine(offered));
     for (const candidate of rows) {
       renderOrder.push(candidate);
       lines.push(
@@ -319,21 +325,36 @@ function renderRepositoryList(
   if (renderOrder.length > 0) {
     const firstSubpath = firstSubpathWithNoFacts(renderOrder).subpath;
     lines.push(
-      `  install one:   ${safe(shellCommand([PRODUCT_NAME, "add", url, "--path", firstSubpath]))}`,
+      `  install one:   ${safe(shellCommand([...command, "--path", firstSubpath]))}`,
     );
   }
+  if (offer.plugins.length > 0 || offer.skills.length > 0) {
+    lines.push(`  install some:  ${safe(shellCommand(command))}`);
+  }
   lines.push(
-    `  install some:  ${safe(shellCommand([PRODUCT_NAME, "add", url]))}`,
-  );
-  lines.push(
-    `  details:       ${safe(shellCommand([PRODUCT_NAME, "add", url, "--list", "--json"]))}`,
+    `  details:       ${safe(shellCommand([...command, "--list", "--json"]))}`,
   );
   lines.push(...footer);
   return { lines, summaryLength };
 }
 
-function wholePluginLine(url: string, plugin: DiscoveredPlugin): string {
-  return `  install a whole plugin:  ${safe(shellCommand([PRODUCT_NAME, "add", url, "--path", plugin.source]))}`;
+function mcpServersLine(whole: WholePlugin | undefined): string[] {
+  const names = whole?.mcpServers ?? [];
+  return names.length === 0
+    ? []
+    : [`    MCP servers: ${names.map(safe).join(", ")}`];
+}
+
+/** The flags that name a plugin on an `add <url>` command line. */
+export function pluginSelector(source: string): string[] {
+  return source === "." ? ["--plugin"] : ["--path", source];
+}
+
+function wholePluginLine(
+  command: readonly string[],
+  plugin: DiscoveredPlugin,
+): string {
+  return `  install a whole plugin:  ${safe(shellCommand([...command, ...pluginSelector(plugin.source)]))}`;
 }
 
 /**
@@ -356,7 +377,7 @@ function elsewhereLine(discovery: RemoteDiscovery): string | null {
 
 function renderPluginList(
   lines: string[],
-  url: string,
+  command: readonly string[],
   discovery: RemoteDiscovery,
   plugin: DiscoveredPlugin,
 ): CandidateListRender {
@@ -365,11 +386,14 @@ function renderPluginList(
     plugin.ships.length > 0 ? `   also ships: ${plugin.ships.join(", ")}` : "";
   lines.push(
     `  found     ${candidates.length} ${plural(candidates.length, "skill")} in ${safe(plugin.source)}${shipsSuffix}`,
+    ...mcpServersLine(
+      discovery.wholePlugins?.find((whole) => whole.source === plugin.source),
+    ),
   );
   lines.push("");
   const footer = [
     ...((discovery.wholePlugins ?? []).length > 0
-      ? [wholePluginLine(url, plugin)]
+      ? [wholePluginLine(command, plugin)]
       : []),
     CODEX_SKILLS_ONLY_LINE,
   ];
@@ -393,7 +417,7 @@ function renderPluginList(
   lines.push("");
   const firstSubpath = firstSubpathWithNoFacts(candidates).subpath;
   lines.push(
-    `  install one:   ${safe(shellCommand([PRODUCT_NAME, "add", url, "--path", firstSubpath]))}`,
+    `  install one:   ${safe(shellCommand([...command, "--path", firstSubpath]))}`,
   );
   lines.push(...footer);
   return { lines, summaryLength };
