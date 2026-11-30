@@ -212,7 +212,7 @@ export function parseBlocks(body: string): Block[] {
 }
 
 const INLINE =
-  /(`+)([\s\S]+?)\1|\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\(([^)\s]+)\)|<(https?:\/\/[^>\s]+)>/;
+  /(`+)([\s\S]+?)\1|\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|<(https?:\/\/[^>\s]+)>/;
 
 export function parseInlines(text: string): Inline[] {
   const out: Inline[] = [];

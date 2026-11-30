@@ -169,6 +169,29 @@ describe("lintSkill", () => {
     ]);
   });
 
+  const PAREN_LINK_BODY = [
+    ...GOOD_BODY,
+    "Read [the notes](references/a(1).md).",
+  ];
+
+  test("a link path with balanced parentheses resolves", () => {
+    const skillMd = skill(["name: deploy", "description: d"], PAREN_LINK_BODY);
+    const present = check(
+      lintSkill(
+        input({ files: [...input().files, "references/a(1).md"], skillMd }),
+      ),
+      "links",
+    );
+    expect(present.status).toBe("pass");
+  });
+
+  test("a missing link path with balanced parentheses is named in full", () => {
+    const skillMd = skill(["name: deploy", "description: d"], PAREN_LINK_BODY);
+    const absent = check(lintSkill(input({ skillMd })), "links");
+    expect(absent.status).toBe("fail");
+    expect(absent.details).toEqual(["references/a(1).md: no such file"]);
+  });
+
   test("links inside code are not links", () => {
     const body = ["```", "[x](missing.md)", "```", ...GOOD_BODY];
     const checks = lintSkill(
