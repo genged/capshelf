@@ -183,6 +183,37 @@ describe("parseInlines", () => {
   });
 });
 
+describe("parseInlines link destinations", () => {
+  test("a destination keeps balanced parentheses", () => {
+    expect(parseInlines("[r](references/a(1).md)")).toEqual([
+      {
+        type: "link",
+        children: [{ type: "text", text: "r" }],
+        href: "references/a(1).md",
+      },
+    ]);
+  });
+
+  test("a later parenthesis stays outside the destination", () => {
+    expect(parseInlines("[a](b) and (c)")).toEqual([
+      {
+        type: "link",
+        children: [{ type: "text", text: "a" }],
+        href: "b",
+      },
+      { type: "text", text: " and (c)" },
+    ]);
+  });
+
+  test("an unbalanced parenthesis does not crash or hang", () => {
+    expect(parseInlines("[a](b(c)")).toEqual([
+      { type: "text", text: "[a](b(c)" },
+    ]);
+    const long = `[a](${"(".repeat(50000)}`;
+    expect(parseInlines(long)).toEqual([{ type: "text", text: long }]);
+  });
+});
+
 describe("safeHref", () => {
   test("allows http, https, mailto, and relative targets only", () => {
     expect(safeHref("https://example.test/x")).toBe("https://example.test/x");
