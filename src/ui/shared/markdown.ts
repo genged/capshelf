@@ -55,6 +55,7 @@ const RULE = /^(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
 const ORDERED_ITEM = /^\s*\d+[.)]\s+/;
 const QUOTE = /^>\s?(.*)$/;
+const TABLE_DELIMITER = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/;
 
 export function parseMarkdown(text: string): MarkdownDocument {
   const { frontmatter, body } = splitFrontmatter(text);
@@ -197,6 +198,31 @@ export function parseBlocks(body: string): Block[] {
       flushParagraph();
       const table: string[] = [];
       while (index < lines.length && (lines[index] ?? "").startsWith("|")) {
+        table.push(lines[index] ?? "");
+        index += 1;
+      }
+      blocks.push({ type: "pre", text: table.join("\n") });
+      continue;
+    }
+
+    const delimiter = lines[index + 1] ?? "";
+    if (
+      line.includes("|") &&
+      delimiter.includes("|") &&
+      TABLE_DELIMITER.test(delimiter.trim())
+    ) {
+      flushParagraph();
+      const table: string[] = [];
+      const start = index;
+      while (
+        index < lines.length &&
+        (lines[index] ?? "").trim().length > 0 &&
+        (lines[index] ?? "").includes("|") &&
+        (index < start + 2 ||
+          ![FENCE, HEADING, QUOTE, LIST_ITEM].some((block) =>
+            block.test(lines[index] ?? ""),
+          ))
+      ) {
         table.push(lines[index] ?? "");
         index += 1;
       }
