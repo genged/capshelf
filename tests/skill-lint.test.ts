@@ -307,6 +307,30 @@ describe("lintSkill", () => {
     expect(laterTable.status).toBe("warn");
   });
 
+  test("error recovery accepts a table without outer pipes", () => {
+    const recovery = (rows: string[]): LintCheck =>
+      check(
+        lintSkill(
+          input({
+            skillMd: skill(
+              ["name: deploy", "description: d"],
+              ["## Troubleshooting", "", "Failure | Fix", "--- | ---", ...rows],
+            ),
+          }),
+        ),
+        "error-recovery",
+      );
+    const real = recovery([
+      "Build fails | Run `make clean`.",
+      "Deploy times out | Run `make ship TIMEOUT=600`.",
+    ]);
+    expect(real.status).toBe("pass");
+    expect(real.message).toContain("2 failure rows");
+    const retryOnly = recovery(["timeout | Try again.", "crash | retry"]);
+    expect(retryOnly.status).toBe("warn");
+    expect(retryOnly.message).toContain("only says to try again");
+  });
+
   test("style heuristics warn and never fail", () => {
     const checks = lintSkill(
       input({ skillMd: skill(["name: deploy", "description: d"], ["Text."]) }),

@@ -146,6 +146,59 @@ describe("parseMarkdown", () => {
       { type: "code", lang: "", text: "line\n\n  indented" },
     ]);
   });
+
+  test("a table without outer pipes is one pre block", () => {
+    const table =
+      "Failure | Fix\n--- | ---\nbuild | `make clean`\ndeploy | retry";
+    expect(parseMarkdown(table).blocks).toEqual([{ type: "pre", text: table }]);
+    expect(parseMarkdown(`Intro text.\n${table}`).blocks).toEqual([
+      { type: "paragraph", children: [{ type: "text", text: "Intro text." }] },
+      { type: "pre", text: table },
+    ]);
+    expect(parseMarkdown("a | b\n:-: | --:\nc | d").blocks).toEqual([
+      { type: "pre", text: "a | b\n:-: | --:\nc | d" },
+    ]);
+    expect(parseMarkdown("a | b\n|---|---|\nc | d").blocks).toEqual([
+      { type: "pre", text: "a | b\n|---|---|\nc | d" },
+    ]);
+    expect(parseMarkdown("| a | b |\n|---|---|\n| c | d |").blocks).toEqual([
+      { type: "pre", text: "| a | b |\n|---|---|\n| c | d |" },
+    ]);
+    expect(parseMarkdown("Use a | b in shell.\nNext line.").blocks).toEqual([
+      {
+        type: "paragraph",
+        children: [{ type: "text", text: "Use a | b in shell. Next line." }],
+      },
+    ]);
+    expect(parseMarkdown("text\n---").blocks).toEqual([
+      { type: "paragraph", children: [{ type: "text", text: "text" }] },
+      { type: "rule" },
+    ]);
+    expect(parseMarkdown("a | b\n--- | ---\nc | d\n\ne | f").blocks).toEqual([
+      { type: "pre", text: "a | b\n--- | ---\nc | d" },
+      { type: "paragraph", children: [{ type: "text", text: "e | f" }] },
+    ]);
+    expect(parseMarkdown("a | b\n---").blocks).toEqual([
+      { type: "paragraph", children: [{ type: "text", text: "a | b" }] },
+      { type: "rule" },
+    ]);
+    expect(
+      parseMarkdown("a | b\n--- | ---\nc | d\n## Next | x").blocks,
+    ).toEqual([
+      { type: "pre", text: "a | b\n--- | ---\nc | d" },
+      {
+        type: "heading",
+        level: 2,
+        children: [{ type: "text", text: "Next | x" }],
+      },
+    ]);
+    const long = parseMarkdown(`a | b\n${" ".repeat(50000)}| x`).blocks;
+    expect(long.some((block) => block.type === "pre")).toBe(false);
+    expect(parseMarkdown("a | b\n--- | ---\nc | d\nplain").blocks).toEqual([
+      { type: "pre", text: "a | b\n--- | ---\nc | d" },
+      { type: "paragraph", children: [{ type: "text", text: "plain" }] },
+    ]);
+  });
 });
 
 describe("parseInlines", () => {
