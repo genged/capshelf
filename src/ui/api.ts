@@ -399,6 +399,7 @@ export function createUiApi(ctx: UiContext): UiApi {
         externalClaudePlugins: report.externalClaudePlugins,
         externalUserSkills: report.externalUserSkills,
         personalClaudeExternal: report.personalClaudeExternal,
+        contextCost: report.contextCost,
         shelf: dataRepo === null ? null : await shelfFacts(dataRepo, reads),
         notices,
         snapshot,

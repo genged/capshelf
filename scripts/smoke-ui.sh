@@ -26,6 +26,8 @@ assert_fixed_contains 'registered for capshelf ui' "$TMP/init.txt"
 }
 (cd "$PROJECT" && "${CLI[@]}" add skills/hello >/dev/null)
 printf '# hello\n\nfirst line\nedited line\n' > "$PROJECT/.agents/skills/hello/SKILL.md"
+printf '%s\n' '{"mcpServers":{"docs":{"command":"docs-server"}}}' > "$PROJECT/.mcp.json"
+(cd "$PROJECT" && "${CLI[@]}" status --json > "$TMP/status.json")
 
 (cd "$PROJECT" && exec "${CLI[@]}" ui --no-open --json > "$TMP/ui.json" 2> "$TMP/ui.err") &
 UI_PID=$!
@@ -69,6 +71,14 @@ bun -e '
   const statusUrl = new URL(`${base}/api/project/status`);
   statusUrl.searchParams.set("project", overview.projects[0].path);
   const status = await (await fetch(statusUrl, { headers: auth })).json();
+  const cliStatus = JSON.parse(await Bun.file(process.argv[3]).text());
+  if (JSON.stringify(status.contextCost) !== JSON.stringify(cliStatus.contextCost)) {
+    throw new Error("the dashboard context cost is not the one status --json prints");
+  }
+  const claude = status.contextCost.targets.find((target) => target.target === "claude");
+  if (!claude || claude.mcpServers.project !== 1 || !claude.skills.some((skill) => skill.name === "hello")) {
+    throw new Error(`unexpected Claude context cost: ${JSON.stringify(claude)}`);
+  }
   const hello = status.items.find((item) => item.ref === "skills/hello");
   if (!hello || hello.row.state !== "drifted_local" || !hello.attention) {
     throw new Error(`expected a drifted skills/hello row, got ${JSON.stringify(hello)}`);
@@ -91,7 +101,7 @@ bun -e '
     throw new Error("the shelf did not list skills/hello");
   }
   process.stdout.write(`ok ${project}\n`);
-' "$TMP/ui.json" "$PROJECT" > "$TMP/api.txt"
+' "$TMP/ui.json" "$PROJECT" "$TMP/status.json" > "$TMP/api.txt"
 assert_fixed_contains 'ok ' "$TMP/api.txt"
 
 kill "$UI_PID"

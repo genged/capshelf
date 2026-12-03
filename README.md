@@ -124,7 +124,8 @@ terminal. In a script, name the item: `capshelf share skills/<name> --to
 project -m "<message>"`.
 
 `status` lists each shared skill next to the `capshelf` system skill that
-`init` installs:
+`init` installs. It ends with an estimate of the skill text that each agent
+loads before the first prompt. The output is shortened:
 
 ```console
 $ capshelf status
@@ -135,6 +136,10 @@ project/
 
 local/  (from ~/agent-config)
   ✓   data/skills/hello                       43367a9f1c30  up-to-date
+
+context/  (always loaded, estimated at 4 characters per token)
+  Claude  2 skills ~49 tokens (2 capshelf)   MCP servers: 0
+  Codex   2 skills ~49 tokens (2 capshelf)   MCP servers: 0
 ```
 
 The picker shares a skill in local scope. The skill is on the shelf, but the

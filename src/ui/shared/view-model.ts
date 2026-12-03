@@ -5,6 +5,7 @@ import type {
 } from "../../external";
 import type { ItemKind } from "../../master";
 import type { State } from "../../status-core";
+import type { ContextCostReport } from "../../context-cost";
 import type {
   UiItem,
   UiItemUsage,
@@ -682,5 +683,131 @@ export function shelfCoverage(
     .sort((a, b) => {
       const kinds = KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind);
       return kinds !== 0 ? kinds : a.name.localeCompare(b.name);
+    });
+}
+
+export type ContextOwner = "capshelf" | "skills.sh" | "project" | "user";
+
+export interface ContextCostSegment {
+  owner: ContextOwner;
+  label: string;
+  skills: number;
+  tokens: number;
+  /** Share of the target total, 0 to 100. */
+  percent: number;
+}
+
+export interface ContextCostSkillBar {
+  name: string;
+  path: string;
+  owner: ContextOwner;
+  tokens: number;
+  /** Width relative to the largest skill of the target, 0 to 100. */
+  percent: number;
+  long: boolean;
+}
+
+export interface ContextCostLine {
+  target: string;
+  estimatedTokens: number;
+  skillCount: number;
+  /** One entry per owner that has skills, in a fixed order. */
+  segments: ContextCostSegment[];
+  /** The largest skills first, at most `CONTEXT_TOP_SKILLS`. */
+  topSkills: ContextCostSkillBar[];
+  /** Skills not in `topSkills`. */
+  otherSkills: number;
+  mcpServers: { count: number; project: number; plugins: number };
+  /** Skills over the warning level that `topSkills` does not show. */
+  longSkills: Array<{ path: string; estimatedTokens: number }>;
+  notMeasured: string[];
+}
+
+export const CONTEXT_TOP_SKILLS = 5;
+
+const CONTEXT_TARGET_LABELS: Record<"claude" | "codex" | "pi", string> = {
+  claude: "Claude",
+  codex: "Codex",
+  pi: "Pi",
+};
+
+const CONTEXT_OWNERS: Array<{ owner: ContextOwner; label: string }> = [
+  { owner: "capshelf", label: "capshelf" },
+  { owner: "skills.sh", label: "skills.sh" },
+  { owner: "project", label: "Project" },
+  { owner: "user", label: "Personal" },
+];
+
+function percentOf(part: number, whole: number): number {
+  return whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+}
+
+/**
+ * The browser bundle cannot import `status-format.ts`, so this repeats its
+ * rules: a target with nothing loaded is left out, and a shadowed skill is
+ * not counted.
+ */
+export function contextCostLines(report: ContextCostReport): ContextCostLine[] {
+  return report.targets
+    .filter(
+      (target) =>
+        target.skills.length > 0 ||
+        target.mcpServers.count > 0 ||
+        target.notMeasured.length > 0,
+    )
+    .map((target) => {
+      const listed = target.skills.filter((skill) => skill.shadowed !== true);
+      const segments = CONTEXT_OWNERS.flatMap(({ owner, label }) => {
+        const owned = listed.filter((skill) => skill.owner === owner);
+        if (owned.length === 0) return [];
+        const tokens = owned.reduce(
+          (sum, skill) => sum + skill.estimatedTokens,
+          0,
+        );
+        return [
+          {
+            owner,
+            label,
+            skills: owned.length,
+            tokens,
+            percent: percentOf(tokens, target.estimatedTokens),
+          },
+        ];
+      });
+      const sorted = [...listed].sort(
+        (a, b) =>
+          b.estimatedTokens - a.estimatedTokens || a.name.localeCompare(b.name),
+      );
+      const top = sorted.slice(0, CONTEXT_TOP_SKILLS);
+      const largest = top[0]?.estimatedTokens ?? 0;
+      const { mcpServers } = target;
+      return {
+        target: CONTEXT_TARGET_LABELS[target.target],
+        estimatedTokens: target.estimatedTokens,
+        skillCount: target.skillCount,
+        segments,
+        topSkills: top.map((skill) => ({
+          name: skill.name,
+          path: skill.path,
+          owner: skill.owner,
+          tokens: skill.estimatedTokens,
+          percent: percentOf(skill.estimatedTokens, largest),
+          long: skill.long === true,
+        })),
+        otherSkills: sorted.length - top.length,
+        mcpServers: {
+          count: mcpServers.count,
+          project: mcpServers.project,
+          plugins: mcpServers.plugins,
+        },
+        longSkills: sorted
+          .slice(CONTEXT_TOP_SKILLS)
+          .filter((skill) => skill.long === true)
+          .map((skill) => ({
+            path: skill.path,
+            estimatedTokens: skill.estimatedTokens,
+          })),
+        notMeasured: target.notMeasured,
+      };
     });
 }

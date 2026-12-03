@@ -7,12 +7,14 @@ import type {
   UiRegisteredProject,
 } from "../shared/api-types";
 import {
+  contextCostLines,
   type ExternalEntry,
   externalEntries,
   listGroups,
   projectCounts,
   splitDisplayPath,
 } from "../shared/view-model";
+import { ContextCost } from "./ContextCost";
 import {
   CommandText,
   CopyButton,
@@ -326,6 +328,7 @@ function ProjectOverview({
       ? `${userSkills.length} user-level ${userSkills.length === 1 ? "skill" : "skills"}`
       : null,
   ].filter((part) => part !== null);
+  const context = contextCostLines(data.contextCost);
   return (
     <article class="detail detail-overview" aria-label={`${name} overview`}>
       <ActionBar
@@ -418,6 +421,18 @@ function ProjectOverview({
             </dl>
           </div>
         </section>
+
+        {context.length > 0 ? (
+          <section class="detail-section" aria-label="Always-loaded context">
+            <h3 class="section-label">Always-loaded context</h3>
+            <ContextCost lines={context} />
+            <p class="section-note">
+              The agent loads these before the first prompt. Tokens are an
+              estimate at 4 characters per token, from each skill's name and
+              description. MCP tool definitions are not counted.
+            </p>
+          </section>
+        ) : null}
 
         <section class="detail-section" aria-label="Commands">
           <h3 class="section-label">Commands</h3>
