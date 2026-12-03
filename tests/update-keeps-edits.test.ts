@@ -516,3 +516,82 @@ describe("update fetches the data repo first", () => {
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
 });
+
+describe("update names an item more than once", () => {
+  async function newer(w: World, names: string[]): Promise<void> {
+    for (const name of names) await setBody(w.source(name), UPSTREAM);
+    await commitAll(w.dataRepo, "newer");
+  }
+
+  test(
+    "kind/name and bare name give one result row",
+    async () => {
+      const w = await world("capshelf-dedupe-one", ["x"], { origin: null });
+      await newer(w, ["x"]);
+
+      const result = await w.run(["update", "skills/x", "x", "--json"]);
+
+      expect(result.exitCode).toBe(0);
+      const rows = objectItems(jsonOutput(result), "items");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ name: "x", action: "updated" });
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "kind/name and bare name print one result",
+    async () => {
+      const w = await world("capshelf-dedupe-text", ["x"], { origin: null });
+      await newer(w, ["x"]);
+
+      const result = await w.run(["update", "skills/x", "x"]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString().match(/skills\/x/g)).toHaveLength(1);
+      expect(result.stdout.toString()).not.toContain("already-current");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "the same ref twice updates the item once",
+    async () => {
+      const w = await world("capshelf-dedupe-twice", ["x"], { origin: null });
+      await newer(w, ["x"]);
+
+      const result = await w.run(["update", "skills/x", "skills/x"]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString().match(/skills\/x/g)).toHaveLength(1);
+      expect(result.stdout.toString()).not.toContain("already-current");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a b a keeps the first-named order and updates both",
+    async () => {
+      const w = await world("capshelf-dedupe-order", ["a", "b"], {
+        origin: null,
+      });
+      await newer(w, ["a", "b"]);
+
+      const result = await w.run([
+        "update",
+        "skills/b",
+        "skills/a",
+        "b",
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      const rows = objectItems(jsonOutput(result), "items");
+      expect(rows.map((item) => item.name)).toEqual(["b", "a"]);
+      expect(rows.map((item) => item.action)).toEqual(["updated", "updated"]);
+      expect(await file(w.installed("a")).text()).toContain(UPSTREAM);
+      expect(await file(w.installed("b")).text()).toContain(UPSTREAM);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+});

@@ -356,15 +356,21 @@ export function registerUpdate(program: Command): void {
         const targets: ScopedTarget[] = [];
         if (refs.length > 0) {
           for (const itemRef of shelfRefs) {
-            targets.push(
-              await resolveTrackedTarget(
-                project,
-                projectLock,
-                localLock,
-                itemRef,
-                { local: opts.local, verb: "updating" },
-              ),
+            const target = await resolveTrackedTarget(
+              project,
+              projectLock,
+              localLock,
+              itemRef,
+              { local: opts.local, verb: "updating" },
             );
+            if (
+              !targets.some(
+                (seen) =>
+                  seen.scope === target.scope && seen.key === target.key,
+              )
+            ) {
+              targets.push(target);
+            }
           }
         } else {
           const selectedLock = opts.local ? localLock : projectLock;
@@ -942,12 +948,15 @@ function resolveRemoteTargets(
   refs: string[],
 ): RemoteTarget[] {
   if (refs.length > 0) {
-    return refs.flatMap((itemRef) =>
-      remoteKeysForNamedRef(remotes, parseItemRef(itemRef)).map((key) => {
-        const parsed = parseRemoteKey(key);
-        return { key, kind: parsed.kind, name: parsed.name, named: true };
-      }),
+    const keys = new Set(
+      refs.flatMap((itemRef) =>
+        remoteKeysForNamedRef(remotes, parseItemRef(itemRef)),
+      ),
     );
+    return [...keys].map((key) => {
+      const parsed = parseRemoteKey(key);
+      return { key, kind: parsed.kind, name: parsed.name, named: true };
+    });
   }
   return Object.keys(remotes.items).map((key) => {
     const parsed = parseRemoteKey(key);
