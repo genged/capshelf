@@ -406,7 +406,9 @@ const SCENARIOS: readonly Scenario[] = [
           ],
         ],
       },
-      { match: "$ capshelf status\n" },
+      // The Pi estimate counts the absolute path of each skill, so its line
+      // depends on HOME. The README leaves it out and says so.
+      { match: "$ capshelf status\n", shortened: true },
     ],
     modeledSteps: [PICKER_MODELED],
   },

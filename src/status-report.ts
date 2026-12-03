@@ -107,6 +107,8 @@ import {
 import type { TargetCoverageReport } from "./target-coverage";
 import { invocationsForSkill } from "./skill-invocations";
 import type { SkillInvocationReader } from "./skill-invocations";
+import { buildContextCost } from "./context-cost";
+import type { ContextCostReport } from "./context-cost";
 
 export interface StatusScope {
   project?: boolean;
@@ -134,6 +136,11 @@ export interface StatusReport {
   externalClaudePlugins: ExternalClaudePlugin[];
   externalUserSkills: ExternalUserSkill[];
   personalClaudeExternal: ExternalPersonalClaudeSkill[];
+  /**
+   * Always the whole project: an item ref or a scope flag filters the rows,
+   * not what the runtime loads.
+   */
+  contextCost: ContextCostReport;
 }
 
 /**
@@ -219,13 +226,15 @@ export async function buildStatusReport(
   let observedTrust: ClaudeTrust | undefined;
   const claudeTrust = (): ClaudeTrust =>
     (observedTrust ??= claudeTrustFor(project));
-  const external = (await listSkillsShSkills(project)).filter(
+  const skillsSh = await listSkillsShSkills(project);
+  const allClaudePlugins = await listClaudePlugins(project);
+  const external = skillsSh.filter(
     (skill) =>
       !ref ||
       (skill.name === ref.name &&
         (ref.kind === undefined || installsAtSkillTarget(ref.kind))),
   );
-  const externalClaudePlugins = (await listClaudePlugins(project)).filter(
+  const externalClaudePlugins = allClaudePlugins.filter(
     (plugin) =>
       !ref ||
       (ref.kind === undefined &&
@@ -618,6 +627,14 @@ export async function buildStatusReport(
     externalClaudePlugins,
     externalUserSkills,
     personalClaudeExternal: personalClaudeExternals(rows),
+    contextCost: await buildContextCost({
+      project,
+      projectLock,
+      localLock,
+      remotes: input.remotes,
+      skillsShNames: new Set(skillsSh.map((skill) => skill.name)),
+      externalClaudePlugins: allClaudePlugins,
+    }),
   };
 }
 

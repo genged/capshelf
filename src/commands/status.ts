@@ -119,6 +119,7 @@ export function registerStatus(program: Command): void {
           externalClaudePlugins,
           externalUserSkills,
           personalClaudeExternal,
+          contextCost,
         } = report;
 
         const diffs: StatusDiff[] = opts.diff
@@ -148,6 +149,7 @@ export function registerStatus(program: Command): void {
                 externalClaudePlugins,
                 externalUserSkills,
                 personalClaudeExternal,
+                contextCost,
               },
               null,
               2,
@@ -163,6 +165,11 @@ export function registerStatus(program: Command): void {
               externalClaudePlugins,
               externalUserSkills,
               personalClaudeExternal,
+              // A ref or a scope flag asks about some rows; the context cost
+              // is a fact about the whole project.
+              ...(ref === undefined &&
+                !opts.project &&
+                !opts.local && { contextCost }),
             }).join("\n"),
           );
           if (opts.diff) {

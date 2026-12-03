@@ -112,4 +112,22 @@ assert_fixed_contains 'Authored in the project.' "$DATA/skills/new-local/.capshe
 (cd "$A" && "${CLI[@]}" show skills/security-review --json) | python3 -m json.tool >/dev/null
 (cd "$A" && "${CLI[@]}" search security --json) | python3 -m json.tool >/dev/null
 
+# The agent lists SKILL.md frontmatter, not the sidecar, so the context
+# estimate reads "security-review" + "frontmatter fallback": 35 characters,
+# 9 tokens at 4 characters per token.
+(cd "$A" && "${CLI[@]}" status > "$TMP/status-context.txt")
+assert_fixed_contains 'context/  (always loaded, estimated at 4 characters per token)' "$TMP/status-context.txt"
+assert_contains '^  Claude +[0-9]+ skills ~[0-9]+ tokens' "$TMP/status-context.txt"
+assert_contains '^  Pi +[0-9]+ skills ~[0-9]+ tokens' "$TMP/status-context.txt"
+(cd "$A" && "${CLI[@]}" status skills/security-review > "$TMP/status-context-ref.txt")
+assert_fixed_not_contains 'context/' "$TMP/status-context-ref.txt"
+(cd "$A" && "${CLI[@]}" status --json) | python3 -c '
+import json, sys
+cost = json.load(sys.stdin)["contextCost"]
+claude = next(t for t in cost["targets"] if t["target"] == "claude")
+skill = next(s for s in claude["skills"] if s["name"] == "security-review")
+assert skill["estimatedTokens"] == 9, skill
+assert skill["owner"] == "capshelf", skill
+'
+
 echo "✓ smoke-metadata ok"

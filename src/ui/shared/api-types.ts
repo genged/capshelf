@@ -13,6 +13,7 @@ import type {
   StatusRow,
 } from "../../status-core";
 import type { StatusDiff } from "../../status-diff";
+import type { ContextCostReport } from "../../context-cost";
 
 export type DiffViewName = "installed" | "upstream";
 
@@ -108,6 +109,8 @@ export interface UiProjectStatus {
   externalClaudePlugins: ExternalClaudePlugin[];
   externalUserSkills: ExternalUserSkill[];
   personalClaudeExternal: ExternalPersonalClaudeSkill[];
+  /** The `contextCost` of `status --json`. */
+  contextCost: ContextCostReport;
   shelf: UiShelfFacts | null;
   notices: UiNotice[];
   /**

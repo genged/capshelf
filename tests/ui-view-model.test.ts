@@ -409,6 +409,10 @@ function status(
     externalClaudePlugins: [],
     externalUserSkills: [],
     personalClaudeExternal: [],
+    contextCost: {
+      estimate: { method: "characters/4", longDescriptionTokens: 250 },
+      targets: [],
+    },
     shelf: null,
     notices: [],
     snapshot: "1",

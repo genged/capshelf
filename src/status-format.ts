@@ -3,6 +3,17 @@ import { assertNever } from "./assert";
 import { formatRuntimeWarnings } from "./runtime-warnings";
 import { shortIdentity } from "./pin";
 import { RUNTIME_TARGET_LABELS } from "./target-coverage";
+import {
+  CHARS_PER_TOKEN,
+  LONG_DESCRIPTION_TOKENS,
+  targetHasContext,
+} from "./context-cost";
+import type {
+  ContextCostReport,
+  ContextTarget,
+  ContextSkillOwner,
+  TargetContextCost,
+} from "./context-cost";
 import type {
   ExternalClaudePlugin,
   ExternalSkill,
@@ -119,6 +130,8 @@ export interface FormatStatusHumanInput {
   externalClaudePlugins: ExternalClaudePlugin[];
   personalClaudeExternal: ExternalPersonalClaudeSkill[];
   externalUserSkills?: ExternalUserSkill[];
+  /** Absent when the command filters rows, because the fact is project-wide. */
+  contextCost?: ContextCostReport;
 }
 
 /**
@@ -126,6 +139,65 @@ export interface FormatStatusHumanInput {
  * them with "\n" and prints once.
  */
 export function formatStatusHuman(input: FormatStatusHumanInput): string[] {
+  const context =
+    input.contextCost === undefined
+      ? []
+      : formatContextCostHuman(input.contextCost);
+  const lines = formatStatusRowsHuman(input);
+  return context.length === 0 ? lines : [...lines, "", ...context];
+}
+
+const CONTEXT_TARGET_LABELS: Record<ContextTarget, string> = {
+  ...RUNTIME_TARGET_LABELS,
+  pi: "Pi",
+};
+
+const CONTEXT_OWNER_ORDER: readonly ContextSkillOwner[] = [
+  "capshelf",
+  "skills.sh",
+  "project",
+  "user",
+];
+
+export function formatContextCostHuman(report: ContextCostReport): string[] {
+  const targets = report.targets.filter(targetHasContext);
+  if (targets.length === 0) return [];
+  const lines = [
+    `context/  (always loaded, estimated at ${CHARS_PER_TOKEN} characters per token)`,
+  ];
+  for (const target of targets) lines.push(...formatTargetContext(target));
+  return lines;
+}
+
+function formatTargetContext(target: TargetContextCost): string[] {
+  const listed = target.skills.filter((skill) => skill.shadowed !== true);
+  const owners = CONTEXT_OWNER_ORDER.map((owner) => ({
+    owner,
+    count: listed.filter((skill) => skill.owner === owner).length,
+  }))
+    .filter((entry) => entry.count > 0)
+    .map((entry) => `${entry.count} ${entry.owner}`);
+  const skills = `${target.skillCount} ${target.skillCount === 1 ? "skill" : "skills"} ~${target.estimatedTokens} tokens${owners.length > 0 ? ` (${owners.join(", ")})` : ""}`;
+  const { mcpServers } = target;
+  const servers =
+    mcpServers.plugins > 0
+      ? `${mcpServers.count} (${mcpServers.project} project, ${mcpServers.plugins} from plugins)`
+      : `${mcpServers.count}`;
+  const lines = [
+    `  ${CONTEXT_TARGET_LABELS[target.target].padEnd(7)} ${skills}   MCP servers: ${servers}`,
+  ];
+  for (const skill of listed.filter((entry) => entry.long === true)) {
+    lines.push(
+      `      ! ${skill.path}: ~${skill.estimatedTokens} tokens, over the ${LONG_DESCRIPTION_TOKENS}-token warning level`,
+    );
+  }
+  for (const note of target.notMeasured) {
+    lines.push(`      not measured: ${note}`);
+  }
+  return lines;
+}
+
+function formatStatusRowsHuman(input: FormatStatusHumanInput): string[] {
   const {
     project,
     dataRepo,

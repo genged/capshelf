@@ -242,7 +242,7 @@ registered.
 | `ls` | list items in master plus user-level runtime skills by default, in this project (`--here`), or user-level runtime skills only (`--user`); master/project listings show descriptions and `#tags` from item metadata; `--tag` filters master/project listings; appends a `bundles/` section for data-repo bundles | implemented |
 | `show <item>` | print metadata + content for one item, including relations and current/locked declared needs, plus runtime target coverage for MCP and subagents; `--target` narrows to one runtime | implemented |
 | `search <query...>` | search available items (data repo + system) and bundles by name, tags, description, and content; supports `--kind` and `--json`; zero matches exit 0 | implemented |
-| `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches every tracked remote repository and reports which remote items moved | implemented |
+| `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a `context/` section estimates the skill listing and counts the MCP servers that each runtime loads (see Always-loaded context); a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches every tracked remote repository and reports which remote items moved | implemented |
 | `add [item]` | install a new item from the bound data repo, materializing exactly what the pin contains; with no item, opens the interactive picker (see The picker); MCP and subagent installs report per-runtime target coverage; an already-installed standalone item is a byte- and lock-stable no-op; `--local` installs a clone-local copy item; `--yes` authorizes collateral fragment-output loss for a new fragment, standalone or expanded from a bundle; a ref whose first segment is not an item kind is refused with exit 3 and the supported kinds, because `owner/repo` shorthand is shaped exactly like `kind/name`; a repository URL instead of a ref installs a skill or a whole plugin from outside the shelf, with `--as`, `--ref`, `--path`, `--plugin`, and `--list`. A plugin that runs a hook or an MCP server, or has an `unknown` entry, asks for consent, and `--yes` gives it | implemented |
 | `rm <item>` | remove a locked data item and report every output it reconciled; clean reproducible content is prompt-free, while local edits, modes, extra paths, subagent drift, and fragment comment loss require consent or `--yes` | implemented |
 | `get-path <item>` | print the editable path. It finds the item in project or local scope. It refuses an item that both locks hold. Subagents and MCP support `--target`, while `--output` returns the corresponding runtime output. `--json` adds `scope` (`project` or `local`) | implemented |
@@ -1513,6 +1513,125 @@ The exit code is 0 when no check fails. Warnings exit 0. A failed check exits
 body longer than 500 lines, so `validate --here --strict` exits 4 in a
 project that tracks it.
 
+### Always-loaded context
+
+An agent reads some text before the user types the first prompt. It lists
+each skill it can use by name and description. It also starts each MCP
+server that it uses, and it loads the tool definitions of
+that server. These costs grow with each skill and each server.
+
+`capshelf status` ends with a `context/` section. It has one line for each
+runtime target that loads something:
+
+```text
+context/  (always loaded, estimated at 4 characters per token)
+  Claude  12 skills ~1340 tokens (9 capshelf, 2 user, 1 project)   MCP servers: 3 (2 project, 1 from plugins)
+      ! .claude/skills/deep-audit: ~420 tokens, over the 250-token warning level
+      not measured: 1 enabled Claude marketplace plugin (tools@market)
+  Codex   10 skills ~1100 tokens (10 capshelf)   MCP servers: 1
+  Pi      10 skills ~1900 tokens (10 capshelf)   MCP servers: 0
+```
+
+The token value is an estimate, not a tokenizer count. Capshelf counts the
+characters of the skill name and the `description` in the `SKILL.md`
+frontmatter, and divides by 4. It counts code points, not bytes. It uses
+the frontmatter because the agent reads the frontmatter. A sidecar
+`description` is catalog data, and the agent does not see it. A skill with
+no readable frontmatter counts its folder name only. The runtime adds a
+small format cost for each entry, and the estimate does not include it.
+Pi also lists the absolute path of each skill file, so the Pi estimate
+counts the path too.
+
+The fact comes from the files that each runtime reads in the project, not
+from the lock:
+
+| Target | Skills | MCP servers |
+|---|---|---|
+| Claude | `.claude/skills/<name>/SKILL.md`, plus the user-level Claude skills | the `mcpServers` keys in `.mcp.json`, plus the servers of each plugin folder in `.claude/skills` |
+| Codex | `.agents/skills/<name>/SKILL.md`, plus the user-level Codex skills | the `mcp_servers` tables in `.codex/config.toml` |
+| Pi | `.pi/skills/`, then `.agents/skills/`, then `~/.pi/agent/skills/`, then `~/.agents/skills/` | the `mcpServers` keys in `.pi/mcp.json` that add a server |
+
+Pi searches each skills folder recursively. A folder with a `SKILL.md` is
+one skill, and Pi does not look inside it. A bare `<name>.md` file counts
+only directly in `.pi/skills/` or in `~/.pi/agent/skills/`. Pi skips hidden
+entries and a skill with no `description`. Pi keeps the first skill that it
+finds for each name, so it counts that skill only. `PI_CODING_AGENT_DIR`
+replaces `~/.pi/agent`. A `.pi/mcp.json` entry with `enabled: false` is not
+counted. An entry with no `command`, `url`, or `type` changes a user-level
+server and is not counted. Pi reads the project folders only after the
+user trusts the project. The estimate does not check trust.
+
+A folder that holds `.claude-plugin/plugin.json` is a plugin. Its skills in
+`skills/<name>/` and in the paths that its manifest `skills` key lists are
+counted for Claude and Codex. Its MCP servers are counted for Claude only,
+because Codex sees the skills only. Pi finds the skills in a plugin folder
+in `.agents/skills/` through its recursive search. The count does not check whether
+Claude Code trusts the workspace.
+
+External skills are counted, because the agent loads them too. Each skill
+has one of these owners:
+
+- `capshelf`: a lock or the remotes lock records the skill folder.
+- `skills.sh`: `skills-lock.json` records it.
+- `project`: no tool records the folder.
+- `user`: the skill is in a user-level folder.
+
+Capshelf reports external skills and does not change them. A personal Claude skill hides
+the project skill with the same name, so Claude counts only the personal
+skill. Codex offers both, so Codex counts both. Pi counts the first skill
+in its search order.
+
+The section reports what it cannot measure:
+
+- **MCP tool definitions.** Capshelf counts servers. It does not start a
+  server, so it does not know the size of its tools.
+- **Claude marketplace plugins.** An enabled plugin from `enabledPlugins`
+  loads from Claude Code's own cache. The section names it and does not
+  measure it.
+- **Unreadable files.** A `.mcp.json` or `.codex/config.toml` that does not
+  parse, and a plugin declaration that capshelf cannot read, are named.
+- **User-level MCP servers.** Capshelf does not read `~/.claude.json`,
+  `~/.codex/config.toml`, or `~/.pi/agent/mcp.json`.
+- **Pi extensions.** An extension in `.pi/extensions/` runs code and can
+  add tools and prompt text. The section gives the number of extensions.
+- **Pi MCP exposure.** By default Pi does not declare the tools of a server
+  to the model. Only a server with a `description` adds a line to the
+  system prompt. For Pi, a counted server does not always add its tools to
+  the context.
+
+A skill over 250 estimated tokens gets a `!` line. A usual entry is about
+100 tokens. The warning does not change the exit code of `status --strict`.
+
+The section describes the whole project. `status <item>`, `--project`, and
+`--local` filter rows, so they do not print it. `status --json` always has
+the `contextCost` key with the same values:
+
+```json
+"contextCost": {
+  "estimate": { "method": "characters/4", "longDescriptionTokens": 250 },
+  "targets": [
+    {
+      "target": "claude",
+      "estimatedTokens": 1340,
+      "skillCount": 12,
+      "skills": [
+        { "name": "deep-audit", "path": ".claude/skills/deep-audit", "owner": "capshelf", "estimatedTokens": 420, "long": true }
+      ],
+      "mcpServers": { "count": 3, "project": 2, "plugins": 1 },
+      "notMeasured": ["1 enabled Claude marketplace plugin (tools@market)"]
+    }
+  ]
+}
+```
+
+`targets` always has one entry each for `claude`, `codex`, and `pi`. A skill
+entry can have three more fields. `plugin` names the plugin folder that
+ships the skill. `unreadable` means that it has no readable frontmatter.
+`shadowed` means that the runtime loads another skill of the same name
+instead: a personal Claude skill for Claude, or an earlier skill in the Pi
+search order for Pi. `estimatedTokens` and `skillCount` leave out a shadowed
+skill.
+
 ## Safety and consent
 
 ### Install differences
@@ -2081,7 +2200,12 @@ registered path with no manifest stays in the rail and is marked missing.
   The warning's sentence and path are in the facts.
 - With no item selected, the detail shows the project. It says whether
   anything needs attention. It shows the path, the shelf, where skills go,
-  the lock version, the notices, and the commands to start with.
+  the lock version, the notices, and the commands to start with. Always-loaded
+  context shows the `contextCost` of `status --json` as one tile for each
+  runtime target. A tile shows the estimated token total and the MCP server
+  count. A bar divides the total by owner. A list shows the five largest
+  skills, each with a bar. A skill over the warning level has an alert icon.
+  The tile also shows the notes from `status`.
 
 **All findings.** Every item that needs attention on this machine, in one
 list grouped by project. The project with the most findings comes first.
