@@ -328,8 +328,10 @@ Lock keys are prefixed, for example `data/skills/<name>`,
   is independent of the sidecar-blind content pin. Version 2 locks load with
   both fields set to `null` (unknown); only `lock migrate` writes them
   forward.
-- `cliVersion` — for system items, the capshelf binary version that wrote the
-  entry. Drives "update available" detection when the binary upgrades.
+- `cliVersion` — for system items, the capshelf binary version that last
+  changed the pinned content. `update` and `init` keep the entry when the
+  content hash is the same. The hash, not this field, decides whether an
+  update is available.
   Provenance only, never a retrieval handle: the binary carries one copy of
   the bundled tree, so superseded bundled content is unrecoverable by
   design. `update` re-pins a system item to the running binary's bundle;
@@ -1126,7 +1128,8 @@ records before anything runs.
 
 An MCP server would let agents call `capshelf_add`, `capshelf_status`, and
 the rest as first-class tools without shelling out. It is a better
-interface long-term. For v1 the bootstrap skill bundled into the binary
-tells any agent how to use the CLI, agents already have a shell tool, and
+interface long-term. For v1 the bundled skill points an agent to
+`capshelf agent-guide`, which prints the guide that the binary carries. Agents
+already have a shell tool, and
 adding MCP later is the same operations over a different transport. Defer
 until the CLI is stable.

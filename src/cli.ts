@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { Command, CommanderError, type CommandOptions } from "commander";
 import { CLI_VERSION } from "./bundled";
+import { registerAgentGuide } from "./commands/agent-guide";
 import { registerInit } from "./commands/init";
 import { registerLs } from "./commands/ls";
 import { registerShow } from "./commands/show";
@@ -73,6 +74,7 @@ export function createProgram(): Command {
   registerMarketplace(program);
   registerUi(program);
   registerValidate(program);
+  registerAgentGuide(program);
 
   // The old top-level names (set-data, data-path, sync-data, set-upstream) stay
   // as hidden aliases so existing scripts keep working.

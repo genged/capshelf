@@ -329,6 +329,10 @@ describe("startup self-update prompt", () => {
         ],
         env: {},
       },
+      {
+        argv: ["bun", "src/cli.ts", "agent-guide", "workflow"],
+        env: {},
+      },
     ];
 
     for (const item of skipped) {

@@ -227,7 +227,13 @@ export function shouldRunStartupSelfUpdate(
 
   const command = firstCommandToken(argv);
   if (command === undefined) return false;
-  if (command === "help" || command === "self-update") return false;
+  if (
+    command === "help" ||
+    command === "self-update" ||
+    command === "agent-guide"
+  ) {
+    return false;
+  }
   return true;
 }
 
