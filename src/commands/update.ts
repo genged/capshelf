@@ -75,7 +75,11 @@ import {
 } from "../git";
 import { globalOpts } from "../global-options";
 import { PRODUCT_NAME } from "../identity";
-import { findSystemItem, shaOfSystemItem, CLI_VERSION } from "../bundled";
+import {
+  findSystemItem,
+  shaOfSystemItem,
+  systemLockEntryFor,
+} from "../bundled";
 import {
   explicitSyncCommand,
   projectSelectedBinding,
@@ -2852,13 +2856,8 @@ async function updateSystemTarget(
     );
   }
   const sha = await shaOfSystemItem(item);
-  const lockWouldChange = sha !== entry.sha || entry.cliVersion !== CLI_VERSION;
-  const newEntry: SystemLockEntry = {
-    source: "system",
-    sha,
-    cliVersion: CLI_VERSION,
-    appliedAt: lockWouldChange ? new Date().toISOString() : entry.appliedAt,
-  };
+  const newEntry = systemLockEntryFor(sha, entry);
+  const lockWouldChange = newEntry !== entry;
   const materialized = await materializeLockEntry({
     project: ctx.project,
     source: contentSourceFor({
@@ -2898,7 +2897,7 @@ async function updateSystemTarget(
       currentSha: materialized.currentSha,
       lockedSha: entryIdentity(entry),
       plannedSha: sha,
-      cliVersion: CLI_VERSION,
+      cliVersion: newEntry.cliVersion,
       runtimeWarnings: materialized.runtimeWarnings,
       ...(ctx.dryRun && { dryRun: true as const }),
     },

@@ -11,11 +11,10 @@ import {
   SYSTEM_ITEMS,
   installedMatchesSystemItem,
   shaOfSystemItem,
-  CLI_VERSION,
+  systemLockEntryFor,
 } from "../bundled";
 import { findInstallConflict } from "../installed";
 import { contentSourceFor } from "../item-source";
-import type { SystemLockEntry } from "../lock";
 import { materializeLockEntry } from "../materialize";
 import { holdsOnlyMountPoints } from "../mount-points";
 import {
@@ -222,13 +221,8 @@ export function registerInit(program: Command): void {
       for (const item of SYSTEM_ITEMS) {
         const key = systemKey(item.kind, item.name);
         const sha = await shaOfSystemItem(item);
-        const entry: SystemLockEntry = {
-          source: "system",
-          sha,
-          cliVersion: CLI_VERSION,
-          appliedAt: new Date().toISOString(),
-        };
         const previous = lock.items[key];
+        const entry = systemLockEntryFor(sha, previous);
         const { path: dst } = await materializeLockEntry({
           project,
           source: contentSourceFor({

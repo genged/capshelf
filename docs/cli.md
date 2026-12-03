@@ -258,6 +258,7 @@ registered.
 | `ui` | serve a read-only status dashboard for every registered project on localhost; `--port`, `--no-open`, and `--json` | implemented |
 | `marketplace ...` | author, validate, sync, rename/retire, and package independent Claude/Cowork and Codex plugin catalogs in the data repo | implemented |
 | `validate [<item>]` | lint skills, read-only: frontmatter, `name`, description size, body length, relative links, and two style heuristics. With no item, it checks every skill in the bound data repo. `--here` checks the installed copies. `--strict` makes a warning exit 4. Supports `--json` (see validate) | implemented |
+| `agent-guide [topic]` | print the guide for coding agents: the safety rules and the topic list, or one topic; supports `--json` | implemented |
 | `diff <name> [<ref>]` | show what would change on apply/update/promote | roadmap |
 | `doctor` | audit integrity (requires/conflicts, lockfile drift, uniqueness, system/data namespace collisions) | roadmap |
 | `journal` | recent activity (who/when/what) | roadmap |
@@ -1512,9 +1513,51 @@ for a bundled system skill. A skill that capshelf cannot read has `result`
 `details` list, for example the broken links.
 
 The exit code is 0 when no check fails. Warnings exit 0. A failed check exits
-4. With `--strict`, a warning also exits 4. The bundled `capshelf` skill has a
-body longer than 500 lines, so `validate --here --strict` exits 4 in a
-project that tracks it.
+4. With `--strict`, a warning also exits 4.
+
+## The agent guide
+
+`capshelf agent-guide` prints the guide for coding agents. With no topic, it
+prints the safety rules and the topic list. With a topic, it prints that page:
+
+```bash
+capshelf agent-guide
+capshelf agent-guide workflow
+capshelf agent-guide remote-skills --json
+```
+
+The guide is in the binary, so it always matches the installed version. The
+command needs no project and no data repo. It writes nothing, and it skips the
+startup update check. An unknown topic exits 2 and lists the topics.
+
+With `--json`, the output has four fields. `cliVersion` is the version of the
+binary. `topic` is the topic name, or `null` for the index. `topics` lists the
+`name` and `summary` of each topic. `markdown` is the page.
+
+`init` installs the bundled `capshelf` skill. The skill is a short pointer to
+this command, and a project commits it. It names no version. A binary upgrade
+that does not change the skill text causes no change in the project.
+
+`update` and `init` write a new system pin only when the skill content
+changes. They keep `cliVersion` and `appliedAt` when the content is the same.
+
+A project from an older capshelf version has the full guide in its skill. Run
+`capshelf update skills/capshelf` once, and commit the skill and the lock.
+Upgrade capshelf on each machine first. An older binary shows the new skill as
+out of date, and its `update` restores the old skill.
+
+An agent reads the skill only when it selects it. To show the pointer in each
+session, add this text to the project's `AGENTS.md`:
+
+```markdown
+This project uses capshelf for shared agent config. Before you change that
+config, run `capshelf agent-guide` and follow it.
+```
+
+This step is optional. Capshelf does not add or edit this text. In a test with
+Claude Code 2.1.332, Claude Code did not load `AGENTS.md` when the project also
+had a `CLAUDE.md`. In such a project, add the text to `CLAUDE.md`, or import
+the file there with `@AGENTS.md`.
 
 ### Always-loaded context
 
@@ -2110,12 +2153,12 @@ binary update, restart capshelf.
 Startup checks are best-effort and cached for 24 hours. They prompt only when
 stdin and stderr are TTYs, `CI` is unset, `NODE_ENV` is not `test`,
 `CAPSHELF_NO_SELF_UPDATE` is unset, the command is not help/version,
-`self-update`, or a `--json` invocation, and the running executable resolves to
+`self-update`, `agent-guide`, or a `--json` invocation, and the running executable resolves to
 the Homebrew-managed `capshelf` binary.
 
 The check runs `brew outdated`. Homebrew can update its own data over the
 network before that command answers. So the check can reach the network on
-any command. A failed check is also cached for 24 hours. Each Homebrew call
+any command that runs it. A failed check is also cached for 24 hours. Each Homebrew call
 can wait up to 3 seconds, so a slow or failing Homebrew delays at most one
 command per day.
 

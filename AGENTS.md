@@ -117,6 +117,13 @@ If rebase conflicts occur:
 - Keep the system/data distinction intact. System items are bundled in
   `src/bundled/` and versioned by CLI version; data items live in a data repo
   and are pinned by content hash plus `sourceCommit`.
+- The bundled `SKILL.md` is a stub that projects commit. Each change to it
+  makes every project commit again, so keep it stable and name no version in
+  it. Put agent instructions in `src/bundled/guide/`, which `capshelf
+  agent-guide` prints.
+- The commands and topic names in the stub are permanent, because old stubs
+  stay in projects. If you rename one, keep the old name working. Do not
+  change the names in the test that checks them.
 - Data repos must be Git repos. `add`, `update`, `apply`, `revert`, and
   `promote` rely on `git log`, `git show`, `git ls-tree`, and clean working
   trees so a lock entry can be restored later.

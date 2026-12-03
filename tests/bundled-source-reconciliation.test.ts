@@ -1,6 +1,6 @@
 import { file } from "bun";
 import { describe, expect, test } from "bun:test";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { findSystemItem, shaOfSystemItem } from "../src/bundled";
 import { setDestructiveConfirmationContext } from "../src/destructive-change";
@@ -178,6 +178,60 @@ describe("update moves a system item off superseded bundled content", () => {
       expect(report.destructiveChanges).toEqual([]);
       expect(await file(lockPath).text()).toBe(lockBefore);
       expect(await file(installed).text()).toBe(installedBefore);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("a system pin with current content survives a binary upgrade", () => {
+  async function projectPinnedByOlderBinary(prefix: string) {
+    const project = await tempRepo(`${prefix}-project-`);
+    const dataRepo = await tempRepo(`${prefix}-data-`);
+    const run = runInProcess(project);
+    await addSkill(dataRepo, "hello", "hello v1\n");
+    await commitAll(dataRepo, "hello v1");
+    expect((await run(["init", "--data", dataRepo])).exitCode).toBe(0);
+
+    const lockPath = join(project, ".capshelf", "capshelf.lock.json");
+    const lock = await file(lockPath).json();
+    Object.assign(lock.items["system/skills/capshelf"], {
+      cliVersion: "0.0.1",
+      appliedAt: "2020-01-01T00:00:00.000Z",
+    });
+    await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+    return { run, project, dataRepo, lockPath };
+  }
+
+  test(
+    "update leaves the lock unchanged",
+    async () => {
+      const { run, lockPath } = await projectPinnedByOlderBinary(
+        "capshelf-upgrade-update",
+      );
+      const before = await file(lockPath).text();
+
+      const updated = await run(["update", "--json"]);
+      expect(updated.exitCode).toBe(0);
+      expect(
+        objectItems(jsonOutput(updated), "items").find(
+          (item) => item.key === "system/skills/capshelf",
+        ),
+      ).toMatchObject({ action: "already-current", cliVersion: "0.0.1" });
+      expect(await file(lockPath).text()).toBe(before);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "init on a fresh clone leaves the lock unchanged",
+    async () => {
+      const { run, project, dataRepo, lockPath } =
+        await projectPinnedByOlderBinary("capshelf-upgrade-init");
+      const before = await file(lockPath).text();
+      await rm(join(project, ".capshelf", "local.json"));
+
+      expect((await run(["init", "--data", dataRepo])).exitCode).toBe(0);
+      expect(await file(lockPath).text()).toBe(before);
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );

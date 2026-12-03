@@ -13,6 +13,7 @@ import {
   installedPath,
 } from "./installed";
 import type { InstallMode } from "./paths";
+import type { Lock, SystemLockEntry } from "./lock";
 import type { MaterializedItemKind } from "./master";
 import { SYSTEM_SKILL_NAME } from "./identity";
 import { removeInstalledTree } from "./mount-points";
@@ -66,6 +67,24 @@ export async function shaOfSystemItem(item: SystemItem): Promise<string> {
     hasher.update("\0");
   }
   return hasher.digest("hex").slice(0, 12);
+}
+
+/**
+ * Keeps the previous entry when the content is the same. A new `cliVersion` or
+ * `appliedAt` alone would make every binary upgrade and every fresh-clone
+ * `init` a commit in the project.
+ */
+export function systemLockEntryFor(
+  sha: string,
+  previous: Lock["items"][string] | undefined,
+): SystemLockEntry {
+  if (previous?.source === "system" && previous.sha === sha) return previous;
+  return {
+    source: "system",
+    sha,
+    cliVersion: CLI_VERSION,
+    appliedAt: new Date().toISOString(),
+  };
 }
 
 /**
