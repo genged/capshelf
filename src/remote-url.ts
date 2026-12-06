@@ -171,7 +171,12 @@ function splitBrowserUrl(raw: string): BrowserSplit {
       index >= 2 && (segment === "tree" || segment === "blob"),
   );
   if (marker === -1) {
-    return { cloneUrl: raw, ref: null, subpath: null, candidates: [] };
+    return {
+      cloneUrl: `${origin}${match[2] ?? ""}`,
+      ref: null,
+      subpath: null,
+      candidates: [],
+    };
   }
 
   const ref = segments[marker + 1];
