@@ -14,6 +14,7 @@ import {
   systemLockEntryFor,
 } from "../bundled";
 import { findInstallConflict } from "../installed";
+import { systemPinAge, upgradeAdvice } from "../system-pin-age";
 import { contentSourceFor } from "../item-source";
 import { materializeLockEntry } from "../materialize";
 import { holdsOnlyMountPoints } from "../mount-points";
@@ -222,6 +223,17 @@ export function registerInit(program: Command): void {
         const key = systemKey(item.kind, item.name);
         const sha = await shaOfSystemItem(item);
         const previous = lock.items[key];
+        // A fresh clone keeps a skill that a newer binary committed. The
+        // files are already in the clone, and this binary cannot write them.
+        if (
+          previous?.source === "system" &&
+          systemPinAge(previous, sha) === "newer"
+        ) {
+          console.error(
+            `⚠ kept this project's ${item.kind}/${item.name}: ${upgradeAdvice(previous.cliVersion)}`,
+          );
+          continue;
+        }
         const entry = systemLockEntryFor(sha, previous);
         const { path: dst } = await materializeLockEntry({
           project,

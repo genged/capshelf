@@ -37,6 +37,7 @@ import {
 import { hashNamedContents } from "./content-hash";
 import type { Scope } from "./promote-core";
 import { findSystemItem, shaOfSystemItem } from "./bundled";
+import { systemPinAge, upgradeAdvice } from "./system-pin-age";
 import {
   abbreviatePin,
   hashWidthOf,
@@ -224,6 +225,15 @@ export async function materializeLockEntry(
     // Superseded bundled content is unrecoverable, so retrying cannot fix this;
     // report the state and name the command that re-pins it.
     const sourceSha = await shaOfSystemItem(item);
+    if (
+      sourceSha !== opts.source.sha &&
+      opts.entry.source === "system" &&
+      systemPinAge(opts.entry, sourceSha) === "newer"
+    ) {
+      throw new Error(
+        `lock pins ${kind}/${name} at ${opts.source.sha}, which this ${PRODUCT_NAME} binary does not carry: ${upgradeAdvice(opts.entry.cliVersion)}`,
+      );
+    }
     if (sourceSha !== opts.source.sha) {
       throw new Error(
         `bundled ${kind}/${name} in this ${PRODUCT_NAME} binary hashes to ${sourceSha}, but lock expects ${opts.source.sha}; superseded bundled content is not recoverable — run \`${PRODUCT_NAME} update ${kind}/${name}\` to re-pin the item to the bundled content this binary carries`,

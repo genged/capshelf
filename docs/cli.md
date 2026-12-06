@@ -1543,8 +1543,53 @@ changes. They keep `cliVersion` and `appliedAt` when the content is the same.
 
 A project from an older capshelf version has the full guide in its skill. Run
 `capshelf update skills/capshelf` once, and commit the skill and the lock.
-Upgrade capshelf on each machine first. An older binary shows the new skill as
-out of date, and its `update` restores the old skill.
+Upgrade capshelf on each machine first.
+
+capshelf compares the project's skill with the skill in the binary before each
+command. It compares the content, not the version. After an upgrade that does
+not change the skill, capshelf does nothing.
+
+If the project's skill is from an older capshelf, a command that writes project
+files replaces it first. These commands are `add`, `rm`, `apply`, `update`,
+`revert`, `keep-local`, `share`, `move`, and `promote`. The command then prints:
+
+```text
+✓ updated skills/capshelf to match this capshelf
+  commit the changed files: .agents/skills/capshelf and .capshelf/capshelf.lock.json
+```
+
+capshelf does not replace a skill that has local edits. It does not replace a
+skill with `--dry-run`. Other commands do not write files. In these cases, the
+command prints a warning instead:
+
+```text
+⚠ this project's skills/capshelf is from an older capshelf
+  run: capshelf update skills/capshelf, then commit the changed files
+```
+
+`status` shows the same fact in the skill's row, so it prints no warning.
+`init` prints no warning. The notice does not change the exit code.
+
+With `--json`, stdout does not change. The notice goes to stderr as one JSON
+line. `code` is `system_skill_older`, `system_skill_edited`,
+`system_skill_newer`, or `system_skill_updated`:
+
+```json
+{"notice":{"code":"system_skill_older","item":"skills/capshelf","message":"this project's skills/capshelf is from an older capshelf","action":"run: capshelf update skills/capshelf, then commit the changed files"}}
+```
+
+If a newer capshelf wrote the project's skill, capshelf never replaces it. The
+warning tells you to upgrade capshelf. The lock entry's `cliVersion` tells
+capshelf which binary is newer. In this case:
+
+- `update` does not replace the skill. The row is an error and the command
+  exits 3. Only a named update with consent restores the older skill:
+  `capshelf update skills/capshelf --yes`.
+- `init` on a fresh clone keeps the committed skill and its lock entry.
+- `apply` reports an error that tells you to upgrade capshelf.
+
+capshelf 0.15 and earlier do not have this check. On those binaries, `update`
+replaces the newer skill.
 
 An agent reads the skill only when it selects it. To show the pointer in each
 session, add this text to the project's `AGENTS.md`:
