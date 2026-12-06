@@ -36,6 +36,7 @@ import {
 } from "../metadata";
 import type { ItemMetadata, ItemNeeds } from "../metadata";
 import { findSystemItem, shaOfSystemItem } from "../bundled";
+import { systemPinAge } from "../system-pin-age";
 import { assertIsGitRepo, headSha, sourceVisibleFilesUnderPath } from "../git";
 import { globalOpts } from "../global-options";
 import { NotFoundError, PreconditionError } from "../errors";
@@ -629,10 +630,16 @@ async function showSystem(
   console.log(`system/${item.kind}/${item.name}`);
   console.log(`  bundled sha: ${bundledSha}`);
   if (lockEntry) {
+    const age =
+      lockEntry.source === "system"
+        ? systemPinAge(lockEntry, bundledSha)
+        : "current";
     const drift =
-      entryIdentity(lockEntry) !== bundledSha
-        ? " (cli upgraded — run apply)"
-        : "";
+      age === "older"
+        ? ` (older than this capshelf — run: capshelf update ${item.kind}/${item.name})`
+        : age === "newer"
+          ? " (newer than this capshelf — upgrade capshelf)"
+          : "";
     console.log(
       `  locked sha:  ${shortIdentity(entryIdentity(lockEntry))}${drift}`,
     );

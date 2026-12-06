@@ -28,6 +28,9 @@ import { registerUi } from "./commands/ui";
 import { registerValidate } from "./commands/validate";
 import { CliError } from "./errors";
 import { HOME_ENV, PRODUCT_NAME } from "./identity";
+import { findProjectRoot } from "./paths";
+import { formatSystemPinNotice, systemPinNotices } from "./system-pin-age";
+import { refreshOrWarn } from "./system-pin-refresh";
 import { runStartupSelfUpdate } from "./self-update";
 
 export function createProgram(): Command {
@@ -53,6 +56,8 @@ export function createProgram(): Command {
       "-d, --data <path>",
       `override data repo with a local path (resolution: --data > .capshelf/local.json > $${HOME_ENV}, no implicit default); remote data repo URLs are accepted by init only`,
     );
+
+  program.hook("preAction", printSystemPinNotices);
 
   registerInit(program);
   registerLs(program);
@@ -93,6 +98,56 @@ export function createProgram(): Command {
   });
 
   return program;
+}
+
+/** These report or fix the pin themselves, so a notice would repeat them. */
+const COMMANDS_WITHOUT_PIN_NOTICE = new Set(["init", "status", "self-update"]);
+
+/** Commands that already write project files also bring the skill up to date. */
+const COMMANDS_THAT_REFRESH_PINS = new Set([
+  "add",
+  "rm",
+  "apply",
+  "update",
+  "revert",
+  "keep-local",
+  "share",
+  "move",
+  "promote",
+]);
+
+/**
+ * Runs before each command in a project whose committed system skill does not
+ * match this binary. A write command replaces an older, unedited skill. Every
+ * other case prints advice, so a person or an agent sees it without asking.
+ */
+async function printSystemPinNotices(
+  _program: Command,
+  action: Command,
+): Promise<void> {
+  let top = action;
+  while (top.parent?.parent) top = top.parent;
+  if (COMMANDS_WITHOUT_PIN_NOTICE.has(top.name())) return;
+  const project = findProjectRoot();
+  if (project === null) return;
+  const opts = action.opts();
+  const refresh =
+    COMMANDS_THAT_REFRESH_PINS.has(top.name()) && opts.dryRun !== true;
+  // The notice is advice only. A lock it cannot read is reported by the
+  // command itself, with the right exit code.
+  const notices = await (refresh
+    ? refreshOrWarn(project)
+    : systemPinNotices(project)
+  ).catch(() => []);
+  for (const notice of notices) {
+    // With --json, stdout stays the command's document. An agent still reads
+    // stderr, so the notice goes there as one JSON line.
+    if (opts.json === true) {
+      process.stderr.write(`${JSON.stringify({ notice })}\n`);
+    } else {
+      console.error(formatSystemPinNotice(notice));
+    }
+  }
 }
 
 function addPreparedCommand(

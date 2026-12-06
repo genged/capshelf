@@ -80,6 +80,7 @@ import {
   shaOfSystemItem,
   systemLockEntryFor,
 } from "../bundled";
+import { systemPinAge, upgradeAdvice } from "../system-pin-age";
 import {
   explicitSyncCommand,
   projectSelectedBinding,
@@ -506,6 +507,7 @@ export function registerUpdate(program: Command): void {
           localLock: writableLocalLock,
           remotes,
           discardLocal: opts.discardLocal === true,
+          yes: opts.yes === true,
         };
         const settleHolds = (holds: UpdateHold[]): Promise<UpdateResult[]> =>
           settleHeldItems({
@@ -1866,6 +1868,7 @@ export interface UpdateContext {
    */
   dataHead?: string;
   discardLocal?: boolean;
+  yes?: boolean;
 }
 
 interface UpdatePreflight {
@@ -2856,6 +2859,19 @@ async function updateSystemTarget(
     );
   }
   const sha = await shaOfSystemItem(item);
+  // A teammate with an older binary must not undo the skill that a newer one
+  // committed. Only a named item with --yes restores it on purpose.
+  if (
+    systemPinAge(entry, sha) === "newer" &&
+    !(ctx.explicit && ctx.yes === true)
+  ) {
+    throw new PreconditionError(
+      `not replacing ${parsed.kind}/${parsed.name} with an older version: ${upgradeAdvice(entry.cliVersion)}`,
+      {
+        hint: `to restore the older version on purpose: ${PRODUCT_NAME} update ${parsed.kind}/${parsed.name} --yes`,
+      },
+    );
+  }
   const newEntry = systemLockEntryFor(sha, entry);
   const lockWouldChange = newEntry !== entry;
   const materialized = await materializeLockEntry({

@@ -22,6 +22,19 @@
 - `lock version 5 is newer than this capshelf supports`: the binary is older
   than the project's lock. Upgrade it (`capshelf self-update`, or
   `brew upgrade capshelf`). Never downgrade the lock.
+- `this project's skills/capshelf is from an older capshelf`: the binary is
+  newer than the skill that the project committed. Tell the user. Run
+  `capshelf update skills/capshelf` when they agree, and tell them to commit
+  the changed files.
+- `updated skills/capshelf to match this capshelf`: a write command replaced
+  an older skill. Tell the user to commit the files that the message names.
+- `this project's skills/capshelf is from an older capshelf and has local
+  edits`: show the user the edits with the command that the message names.
+  Do not pass `--discard-local` without their permission.
+- `this project's skills/capshelf is newer than this capshelf`, or `not
+  replacing skills/capshelf with an older version`: the binary is older than
+  the project. Ask the user to upgrade capshelf. Do not pass `--yes` to
+  restore the older skill.
 - `declares "shelves": this project uses multi-shelf federation`: an older
   capshelf read a project that holds a plugin. Upgrade capshelf. Do not
   remove the `shelves` key.

@@ -63,16 +63,15 @@ describe("update moves a system item off superseded bundled content", () => {
       );
 
       // runInProcess is non-interactive, so any destructive change would refuse
-      // with exit 3; exit 0 proves the pristine rule fired.
+      // with exit 3; exit 0 proves the pristine rule fired. The refresh before
+      // the command replaces the skill, so the row is already current.
       const updated = await run(["update", "skills/capshelf", "--json"]);
       expect(updated.exitCode).toBe(0);
       const report = jsonOutput(updated);
       expect(report.destructiveChanges).toEqual([]);
-      expect(
-        objectItems(report, "items").find(
-          (item) => item.key === "system/skills/capshelf",
-        ),
-      ).toMatchObject({ action: "updated" });
+      expect(updated.stderr.toString()).toContain(
+        '"code":"system_skill_updated"',
+      );
 
       expect(await file(installed).text()).toBe(BUNDLED_CONTENT);
       const lock = await file(lockPath).json();
@@ -239,11 +238,13 @@ describe("a system pin with current content survives a binary upgrade", () => {
 
 describe("apply still refuses content the binary no longer carries", () => {
   test(
-    "errors for the system item, names update, and applies the rest",
+    "errors for an edited system item, names update, and applies the rest",
     async () => {
-      const { run } = await supersededSystemProject(
+      const { run, installed } = await supersededSystemProject(
         "capshelf-superseded-apply",
       );
+      // An unedited copy is refreshed before apply runs. An edited copy stays.
+      await writeFile(installed, "---\nname: capshelf\n---\n\nmy own edit\n");
 
       const applied = await run(["apply", "--json"]);
       expect(applied.exitCode).toBe(1);
@@ -255,6 +256,10 @@ describe("apply still refuses content the binary no longer carries", () => {
       expect(system.action).toBe("error");
       expect(system.error).toContain("superseded bundled content");
       expect(system.error).toContain("capshelf update skills/capshelf");
+      expect(applied.stderr.toString()).toContain(
+        '"code":"system_skill_edited"',
+      );
+      expect(await file(installed).text()).toContain("my own edit");
       expect(
         items.find((item) => item.key === "data/skills/hello"),
       ).toMatchObject({ action: "already-current" });

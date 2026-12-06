@@ -2,6 +2,7 @@ import { homeRelative } from "./paths";
 import { assertNever } from "./assert";
 import { formatRuntimeWarnings } from "./runtime-warnings";
 import { shortIdentity } from "./pin";
+import { writtenByNewerBinary } from "./system-pin-age";
 import { RUNTIME_TARGET_LABELS } from "./target-coverage";
 import {
   CHARS_PER_TOKEN,
@@ -75,9 +76,10 @@ export function describe(r: StatusRow, dataRepo: string | null): string {
     case "source_filtered":
       return "a managed path declares a git content filter — content is not portable";
     case "update_available":
-      return r.source === "system"
-        ? `update available → ${r.upstreamSha} (cli upgraded)`
-        : `update available → ${r.upstreamSha}`;
+      if (r.source !== "system") return `update available → ${r.upstreamSha}`;
+      return r.cliVersion !== undefined && writtenByNewerBinary(r.cliVersion)
+        ? `newer than this capshelf (from ${r.cliVersion}) — upgrade capshelf; do not run update`
+        : `update available → ${r.upstreamSha} (cli upgraded)`;
     case "drifted_local":
       return driftDescription(r);
     case "drifted_and_update":
