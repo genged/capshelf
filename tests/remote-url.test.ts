@@ -15,6 +15,35 @@ test("a plain repository URL names no ref and no subpath", () => {
   expect(parsed.repoName).toBe("skills");
 });
 
+test.each([
+  ["a query", "https://github.com/anthropics/skills?tab=readme-ov-file"],
+  ["a fragment", "https://github.com/anthropics/skills#readme"],
+  [
+    "a query and a fragment",
+    "https://github.com/anthropics/skills?tab=readme-ov-file#readme",
+  ],
+])("a plain repository URL with %s drops it", (_name, input) => {
+  const parsed = parseRemoteSkillUrl(input);
+  expect(parsed.cloneUrl).toBe("https://github.com/anthropics/skills");
+  expect(parsed.upstream).toBe(
+    parseRemoteSkillUrl("https://github.com/anthropics/skills").upstream,
+  );
+  expect(parsed.ref).toBeNull();
+  expect(parsed.subpath).toBeNull();
+});
+
+test("a trailing slash and a query give a clone URL without the query", () => {
+  const parsed = parseRemoteSkillUrl("https://github.com/o/r/?tab=x");
+  expect(parsed.cloneUrl).not.toContain("?");
+  expect(parsed.upstream).toBe("https://github.com/o/r");
+});
+
+test("a credential with a query is still refused and not echoed", () => {
+  const input = "https://ghp_secrettoken@github.com/o/r?x=1";
+  expect(() => parseRemoteSkillUrl(input)).toThrow(/credential/);
+  expect(() => parseRemoteSkillUrl(input)).not.toThrow(/ghp_secrettoken/);
+});
+
 test("a browser tree URL names the ref and the item root", () => {
   const parsed = parseRemoteSkillUrl(
     "https://github.com/obra/superpowers/tree/main/skills/brainstorming",
