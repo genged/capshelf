@@ -103,6 +103,27 @@ test("a credential in an https URL is refused, and never echoed back", () => {
   ).not.toThrow(/ghp_secrettoken/);
 });
 
+function refusalMessage(input: string): string {
+  try {
+    parseRemoteSkillUrl(input);
+  } catch (error) {
+    if (error instanceof PreconditionError) return error.message;
+    throw error;
+  }
+  throw new Error("expected a refusal");
+}
+
+test.each([
+  ["  https://TOKEN@github.com/o/r", ["TOKEN"]],
+  ["https://u:p@ss@github.com/o/r", ["p@ss", "ss@", "u:p"]],
+  ["https://TOKEN@github.com/o/r/tree/main/skills/pdf", ["TOKEN"]],
+  ["ssh://git:pw@host/o/r", ["pw", "git:"]],
+])("the refusal for %p hides the credential", (input, secrets) => {
+  const message = refusalMessage(input);
+  expect(message).toContain("***@");
+  for (const secret of secrets) expect(message).not.toContain(secret);
+});
+
 test("a password in an ssh URL is refused and a bare username is not", () => {
   expect(() =>
     parseRemoteSkillUrl("ssh://git:hunter2@example.com/owner/repo"),
