@@ -15,13 +15,19 @@ import {
   planFragmentDestruction,
   planSubagentDestruction,
 } from "../destructive-preflight";
-import { parseLockKey } from "../installed";
+import {
+  findSystemItem,
+  shaOfSystemItem,
+  systemLockEntryFor,
+} from "../bundled";
+import { parseLockKey, shaOfInstalled } from "../installed";
 import { contentSourceFor } from "../item-source";
 import type { GitTreeSource } from "../item-source";
 import { PRODUCT_NAME } from "../identity";
 import { dataKey, entryIdentity } from "../lock";
 import type { Lock } from "../lock";
 import type { Manifest } from "../manifest";
+import { systemPinAge } from "../system-pin-age";
 import { assertNoScopeCollisions } from "../status-core";
 import {
   itemErrorFields,
@@ -808,16 +814,41 @@ async function planApplyPreflight(
         name: parsed.name,
         repo: input.dataRepo,
       });
+      let selectedEntry: Lock["items"][string] = entry;
+      const bundled =
+        entry.source === "system" ? findSystemItem(parsed.name) : null;
+      if (entry.source === "system" && bundled?.kind === parsed.kind) {
+        const bundledSha = await shaOfSystemItem(bundled);
+        if (systemPinAge(entry, bundledSha) === "older") {
+          const installed = await shaOfInstalled(
+            input.project,
+            parsed.kind,
+            parsed.name,
+          );
+          if (installed === null || installed === entry.sha) {
+            selectedEntry = systemLockEntryFor(bundledSha, entry);
+          }
+        }
+      }
+      const selectedSource =
+        selectedEntry === entry
+          ? source
+          : contentSourceFor({
+              entry: selectedEntry,
+              kind: parsed.kind,
+              name: parsed.name,
+            });
       const materialized = addScope(
         scope,
         await materializeLockEntry({
           project: input.project,
-          source,
+          source: selectedSource,
           manifest: input.manifest,
           kind: parsed.kind,
           name: parsed.name,
           key,
-          entry,
+          entry: selectedEntry,
+          previous: selectedEntry === entry ? undefined : { entry, source },
           scope,
           dryRun: true,
           memo: input.memo,
@@ -831,14 +862,14 @@ async function planApplyPreflight(
         const planned = await planCopyDirectoryDestruction({
           project: input.project,
           currentSource: source,
-          selectedSource: source,
+          selectedSource,
           manifest: input.manifest,
           kind: parsed.kind,
           name: parsed.name,
           key,
           scope,
           currentEntry: entry,
-          selectedEntry: entry,
+          selectedEntry,
           reviewCommand,
           memo: input.memo,
         });
