@@ -52,6 +52,7 @@ export function parseRemoteSkillUrl(input: string): RemoteSkillUrl {
     });
   }
 
+  assertNoEmbeddedCredential(raw, raw);
   const split = splitBrowserUrl(raw);
   if (!isRemoteDataUrl(split.cloneUrl)) {
     const shorthand = ownerRepoShorthandHint(raw);
