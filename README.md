@@ -172,8 +172,10 @@ the command to run. The Shelf view adds two more:
 
 ## Your agent runs it. You approve.
 
-`init` installs a `capshelf` skill into the project. Your agent reads it and
-knows the commands:
+`init` installs a short `capshelf` skill into the project. The skill tells
+your agent to run `capshelf agent-guide`, which prints the guide for the
+installed version. After you upgrade Capshelf, the next command that writes
+to the project replaces an older, unedited skill and tells you to commit it.
 
 > You: "Promote my edit of security-review to the shelf."
 >
