@@ -161,6 +161,23 @@ git -C "$DATA" format-patch origin/main --stdout > security-review.patch
 In both variants your local commit keeps working for this project
 immediately; the lock pins it until you re-pin after the maintainer merges.
 
+## Keep a skill for yourself in a team project
+
+Skills, plugins, and Pi extensions can use local scope. A local item is on
+your shelf, but the project's committed lock does not list it. Capshelf adds
+its paths to `.git/info/exclude`. A teammate who clones the project does not
+install it.
+
+Local scope is not private. The item is committed to the data repo, so anyone
+who can read that repo can read the item. Keep private content on a personal
+shelf.
+
+```bash
+capshelf share skills/my-notes -m "my review notes"   # no --to project: local scope
+capshelf add skills/my-notes --local                  # in another project
+capshelf move skills/my-notes --to project            # later, give it to the team
+```
+
 ## CI drift gate
 
 Teams paste this into a project repo to gate PRs on capshelf state:

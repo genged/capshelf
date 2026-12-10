@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 660" width="1080" height="660" role="img" aria-labelledby="t d">
+<title id="t">Capshelf components and how they interact</title>
+<desc id="d">Left: a Git host holds the origin of the data repo. You push to it with git; capshelf only fetches. The data repo holds skills, plugins, subagents, mcp, settings, codex config, Pi extensions, and bundles. Any other Git repo can provide a remote skill or plugin through capshelf add with a URL. Middle: the capshelf binary reads items at pinned commits from the data repo, and share and promote make local commits there. status, ls, search, and ui only read. add, apply, and update write agent files and the lock. A bundled capshelf skill lets your agent run the commands. capshelf reads skills.sh skills, Claude marketplace plugins, personal Claude skills, and Claude Code transcripts, and never changes them. Right: a project holds .capshelf with the committed manifest and lock and the gitignored local files, plus the agent files that capshelf writes. Claude Code, Codex CLI, and Pi read those agent files.</desc>
+<defs>
+<marker id="ah-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#6fbe8b"/></marker>
+<marker id="ah-read" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#7d8590"/></marker>
+</defs>
+<rect x="24" y="24" width="232" height="76" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+<text x="44" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="16" fill="#e6edf3" font-weight="650">Git host</text>
+<text x="44" y="78" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">origin of the data repo</text>
+<rect x="24" y="172" width="232" height="300" rx="12" fill="#12271b" stroke="#2c4436" stroke-width="1.5"/>
+<text x="44" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="17" fill="#e6edf3" font-weight="650">data repo</text>
+<text x="44" y="226" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">~/agent-config, a Git repo</text>
+<text x="44" y="262" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">skills/</text>
+<text x="44" y="287" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">plugins/</text>
+<text x="44" y="312" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">subagents/</text>
+<text x="44" y="337" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">mcp/</text>
+<text x="44" y="362" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">settings/</text>
+<text x="44" y="387" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">codex/config/</text>
+<text x="44" y="412" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">pi/extensions/</text>
+<text x="44" y="437" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">bundles/</text>
+<line x1="94" y1="100" x2="94" y2="166" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
+<text x="84" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3" text-anchor="end">fetch</text>
+<line x1="174" y1="172" x2="174" y2="106" stroke="#9da7b3" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#ah-read)"/>
+<text x="184" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">you push</text>
+<rect x="24" y="528" width="232" height="76" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+<text x="44" y="559" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="16" fill="#e6edf3" font-weight="650">any Git repo</text>
+<text x="44" y="583" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#9da7b3">capshelf add &lt;url&gt;</text>
+<rect x="418" y="172" width="296" height="300" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
+<text x="440" y="206" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#e6edf3" font-weight="700">capshelf</text>
+<text x="692" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3" text-anchor="end">one binary</text>
+<rect x="434" y="224" width="264" height="52" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+<text x="448" y="246" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#e6edf3" font-weight="600">status, ls, search, ui</text>
+<text x="448" y="266" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3">read only, write nothing</text>
+<rect x="434" y="284" width="264" height="52" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+<text x="448" y="306" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#e6edf3" font-weight="600">add, apply, update</text>
+<text x="448" y="326" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3">write agent files and the lock</text>
+<rect x="434" y="344" width="264" height="52" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+<text x="448" y="366" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#e6edf3" font-weight="600">share, promote</text>
+<text x="448" y="386" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3">commit to the data repo</text>
+<rect x="434" y="404" width="264" height="52" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+<text x="448" y="426" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#e6edf3" font-weight="600">capshelf skill</text>
+<text x="448" y="446" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3">lets your agent run these</text>
+<line x1="260" y1="290" x2="410" y2="290" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
+<text x="337.0" y="280" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3" text-anchor="middle">reads pinned commits</text>
+<line x1="414" y1="360" x2="264" y2="360" stroke="#6fbe8b" stroke-width="2.2" marker-end="url(#ah-green)"/>
+<text x="337.0" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#8fd4a9" text-anchor="middle">local commit, no push</text>
+<path d="M260,566 L478,566 L478,480" fill="none" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
+<text x="276" y="556" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3">fetch, ask, then install</text>
+<rect x="514" y="528" width="200" height="112" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+<text x="530" y="554" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14.5" fill="#e6edf3" font-weight="650">read, never changed</text>
+<text x="530" y="576" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13" fill="#9da7b3">skills.sh skills</text>
+<text x="530" y="594" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13" fill="#9da7b3">Claude marketplace plugins</text>
+<text x="530" y="612" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13" fill="#9da7b3">personal ~/.claude/skills</text>
+<text x="530" y="630" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13" fill="#9da7b3">Claude Code transcripts</text>
+<line x1="614.0" y1="524" x2="614.0" y2="480" stroke="#7d8590" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#ah-read)"/>
+<rect x="806" y="24" width="250" height="486" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+<text x="826" y="58" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" fill="#e6edf3" font-weight="700">my-app/</text>
+<text x="1036" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3" text-anchor="end">a project</text>
+<rect x="820" y="76" width="222" height="156" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+<text x="834" y="100" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#e6edf3" font-weight="600">.capshelf/</text>
+<text x="834" y="126" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#e6edf3">capshelf.json</text>
+<text x="834" y="143" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13" fill="#9da7b3">manifest, committed</text>
+<text x="834" y="166" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#e6edf3">capshelf.lock.json</text>
+<text x="834" y="183" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13" fill="#9da7b3">pins, committed</text>
+<text x="834" y="206" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#e6edf3">local*.json</text>
+<text x="834" y="223" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13" fill="#9da7b3">this clone, gitignored</text>
+<rect x="820" y="246" width="222" height="228" rx="6" fill="#12271b" stroke="#2c4436" stroke-width="1"/>
+<text x="834" y="270" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="15" fill="#e6edf3" font-weight="650">agent files</text>
+<text x="834" y="294" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.agents/skills/</text>
+<text x="834" y="316" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.claude/skills/</text>
+<text x="834" y="338" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.claude/agents/</text>
+<text x="834" y="360" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.codex/agents/</text>
+<text x="834" y="382" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.claude/settings.json</text>
+<text x="834" y="404" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.mcp.json</text>
+<text x="834" y="426" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.codex/config.toml</text>
+<text x="834" y="448" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#8fd4a9">.pi/extensions/</text>
+<line x1="718" y1="300" x2="798" y2="300" stroke="#6fbe8b" stroke-width="2.2" marker-end="url(#ah-green)"/>
+<text x="760.0" y="290" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#8fd4a9" text-anchor="middle">writes</text>
+<line x1="802" y1="370" x2="722" y2="370" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
+<text x="760.0" y="392" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3" text-anchor="middle">compares</text>
+<rect x="806" y="556" width="104" height="40" rx="8" fill="#161b22" stroke="#e6edf3" stroke-width="1.5"/>
+<text x="858.0" y="581" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#e6edf3" font-weight="600" text-anchor="middle">Claude Code</text>
+<rect x="916.0" y="556" width="88" height="40" rx="8" fill="#161b22" stroke="#e6edf3" stroke-width="1.5"/>
+<text x="960.0" y="581" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#e6edf3" font-weight="600" text-anchor="middle">Codex CLI</text>
+<rect x="1010.0" y="556" width="46" height="40" rx="8" fill="#161b22" stroke="#e6edf3" stroke-width="1.5"/>
+<text x="1033.0" y="581" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#e6edf3" font-weight="600" text-anchor="middle">Pi</text>
+<line x1="931.0" y1="514" x2="931.0" y2="548" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
+<text x="943.0" y="538" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3">read these files</text>
+<text x="931.0" y="622" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3" text-anchor="middle">your agents</text>
+</svg>
