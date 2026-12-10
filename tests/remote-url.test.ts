@@ -142,3 +142,29 @@ test("a tree URL whose ref is revision magic is refused", () => {
     );
   }
 });
+
+test("a credential URL with a tree or blob marker and no ref is refused without the secret", () => {
+  const cases: [string, string][] = [
+    ["https://TOKEN@github.com/o/r/tree/", "TOKEN"],
+    ["https://TOKEN@github.com/o/r/blob/", "TOKEN"],
+    ["https://TOKEN@gitlab.com/o/r/-/tree/", "TOKEN"],
+    ["https://u:SECRET@tail@github.com/o/r/tree/", "SECRET"],
+  ];
+  for (const [url, secret] of cases) {
+    expect(() => parseRemoteSkillUrl(url)).toThrow(/carries a credential/);
+    try {
+      parseRemoteSkillUrl(url);
+    } catch (error) {
+      expect(error).toBeInstanceOf(PreconditionError);
+      if (error instanceof PreconditionError) {
+        expect(error.message).not.toContain(secret);
+      }
+    }
+  }
+});
+
+test("a tree URL without a ref and without a credential still needs a ref", () => {
+  expect(() => parseRemoteSkillUrl("https://github.com/o/r/tree/")).toThrow(
+    /must name a branch/,
+  );
+});
