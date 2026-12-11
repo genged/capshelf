@@ -1,6 +1,5 @@
 import type { Command } from "commander";
-import { proposalFinished, proposalFor } from "../proposal-state";
-import { deleteLocalBranch, proposalBranch } from "../proposal";
+import { proposalFor, removeFinishedProposal } from "../proposal-state";
 import { isOwnedClone, syncOwnedClone } from "../owned-clone";
 import { GitReadMemo } from "../git-read-memo";
 import { loadProjectContext, resolveProjectDataRepo } from "../command-context";
@@ -753,8 +752,8 @@ export function registerUpdate(program: Command): void {
           discardLocal: opts.discardLocal === true,
         });
         results.push(...remoteOutcome.results);
-        if (dataRepo !== undefined && isOwnedClone(manifest, dataRepo)) {
-          await removeFinishedProposals(dataRepo, results);
+        if (dataRepo !== undefined) {
+          await removeFinishedProposals(dataRepo, manifest, results);
         }
 
         printUpdateOutput({
@@ -792,21 +791,25 @@ export function registerUpdate(program: Command): void {
  */
 async function removeFinishedProposals(
   dataRepo: string,
+  manifest: Manifest,
   results: readonly UpdateResult[],
 ): Promise<void> {
   for (const result of results) {
     if (result.action === "error" || result.action === "held") continue;
-    const parsed = parseLockKey(result.key);
-    if (parsed.source !== "data" || !isCopyDirectoryItemKind(parsed.kind)) {
+    // Fragment output rows carry an output name, not a lock key.
+    let parsed: ReturnType<typeof parseLockKey>;
+    try {
+      parsed = parseLockKey(result.key);
+    } catch {
       continue;
     }
-    const input = { dataRepo, kind: parsed.kind, name: parsed.name };
-    if (await proposalFinished(input)) {
-      await deleteLocalBranch(
-        dataRepo,
-        proposalBranch(parsed.kind, parsed.name),
-      );
-    }
+    if (parsed.source !== "data") continue;
+    await removeFinishedProposal({
+      dataRepo,
+      manifest,
+      kind: parsed.kind,
+      name: parsed.name,
+    });
   }
 }
 

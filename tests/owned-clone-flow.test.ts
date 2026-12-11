@@ -404,4 +404,88 @@ describe("capshelf-owned data repo clone", () => {
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
+  test(
+    "share in pr mode proposes the new item, and add adopts it after the merge",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      const dir = join(p, ".agents", "skills", "newone");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, "SKILL.md"),
+        "---\nname: newone\ndescription: d\n---\nbody\n",
+      );
+      const lockBefore = await lockText(p);
+      const shared = m.run(p, [
+        "share",
+        "skills/newone",
+        "--to",
+        "project",
+        "--yes",
+      ]);
+      expect(shared.exitCode).toBe(0);
+      expect(shared.stdout).toContain("proposed skills/newone");
+      expect(await lockText(p)).toBe(lockBefore);
+      expect(await remoteBranches(r.remote)).toContain("propose/skills-newone");
+      await $`git -C ${r.seed} fetch -q`.quiet();
+      await $`git -C ${r.seed} merge -q --ff-only origin/propose/skills-newone`.quiet();
+      await appendFile(join(r.seed, "skills", "newone", "SKILL.md"), "rev\n");
+      await $`git -C ${r.seed} commit -qam ${"review"}`.quiet();
+      await $`git -C ${r.seed} push -q origin main`.quiet();
+      expect(m.run(p, ["add", "skills/newone"]).exitCode).toBe(0);
+      expect(await readFile(join(dir, "SKILL.md"), "utf-8")).toContain(
+        "body\nrev\n",
+      );
+      expect(m.run(p, ["status", "--strict"]).exitCode).toBe(0);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "share in direct mode pushes to main and tracks the item",
+    async () => {
+      const { m, r, p } = await setup("direct");
+      const dir = join(p, ".agents", "skills", "newone");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, "SKILL.md"),
+        "---\nname: newone\ndescription: d\n---\nbody\n",
+      );
+      const shared = m.run(p, [
+        "share",
+        "skills/newone",
+        "--to",
+        "project",
+        "--yes",
+      ]);
+      expect(shared.exitCode).toBe(0);
+      expect(await lockText(p)).toContain("data/skills/newone");
+      const remoteFile =
+        await $`git -C ${r.remote} show main:skills/newone/SKILL.md`
+          .quiet()
+          .text();
+      expect(remoteFile).toContain("body");
+      expect(m.run(p, ["status", "--strict"]).exitCode).toBe(0);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a refused share push restores the project's capshelf files",
+    async () => {
+      const { m, r, p } = await setup("direct");
+      const dir = join(p, ".agents", "skills", "newone");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, "SKILL.md"),
+        "---\nname: newone\ndescription: d\n---\nbody\n",
+      );
+      const lockBefore = await lockText(p);
+      const refused = m.run(p, ["share", "skills/newone", "--to", "project"]);
+      expect(refused.exitCode).toBe(3);
+      expect(await lockText(p)).toBe(lockBefore);
+      const log = await $`git -C ${r.remote} log --oneline main`.quiet().text();
+      expect(log.trim().split("\n")).toHaveLength(1);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
 });

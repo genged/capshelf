@@ -3,7 +3,7 @@
  * capshelf-owned clone. Only local reads: no fetch, so `status` stays offline.
  */
 import { existsSync } from "node:fs";
-import { isAncestor, sourceReadText } from "./git";
+import { isAncestor, sourceReadText, sourceWrite } from "./git";
 import { installedSnapshot, namedFilesAtCommit } from "./item-snapshot";
 import { namedFilesFromInstalledSnapshot } from "./item-snapshot";
 import { isCopyDirectoryItemKind, itemRepoRelPath } from "./master";
@@ -87,5 +87,24 @@ export async function proposalFinished(input: {
     return namedFilesEqual(proposed, main);
   } catch {
     return false;
+  }
+}
+
+/** Deletes the local proposal branch of one item when its proposal is done. */
+export async function removeFinishedProposal(input: {
+  dataRepo: string;
+  manifest: Manifest;
+  kind: ItemKind;
+  name: string;
+}): Promise<void> {
+  if (!isOwnedClone(input.manifest, input.dataRepo)) return;
+  if (!isCopyDirectoryItemKind(input.kind)) return;
+  if (await proposalFinished(input)) {
+    await sourceWrite(input.dataRepo, [
+      "branch",
+      "--quiet",
+      "-D",
+      proposalBranch(input.kind, input.name),
+    ]);
   }
 }

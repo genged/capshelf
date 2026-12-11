@@ -25,16 +25,20 @@ export const PROPOSAL_PREFIX = "propose/";
 const NO_PROMPT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 
 /** Characters that a ref name cannot hold become `-`. */
-export function proposalBranch(kind: ItemKind, name: string): string {
-  const safe = name
+export function proposalBranchFor(label: string): string {
+  const safe = label
     // biome-ignore lint/suspicious/noControlCharactersInRegex: ref rules
-    .replace(/[\u0000- \u007f~^:?*[\\]+/g, "-")
+    .replace(/[\u0000-\u0020\u007f~^:?*[\\]+/g, "-")
     .replace(/\.\.+/g, "-")
     .replace(/@\{/g, "-")
     .replace(/\.lock(\/|$)/g, "-lock$1")
     .replace(/\/\.+/g, "/-")
     .replace(/[./]+$/g, "");
-  return `${PROPOSAL_PREFIX}${kind}-${safe}`;
+  return `${PROPOSAL_PREFIX}${safe}`;
+}
+
+export function proposalBranch(kind: ItemKind, name: string): string {
+  return proposalBranchFor(`${kind}-${name}`);
 }
 
 export async function refExists(repo: string, ref: string): Promise<boolean> {

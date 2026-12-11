@@ -58,6 +58,9 @@ import {
 } from "../marketplace-files";
 import type { FileSetDiff } from "../marketplace-files";
 import { findProjectRoot } from "../paths";
+import { isOwnedClone } from "../owned-clone";
+import { publishThroughOwnedClone } from "../owned-publish";
+import { proposalBranchFor } from "../proposal";
 import { assertConfined } from "../path-safety";
 import {
   collectSelectedSkill,
@@ -987,6 +990,10 @@ function withMutationOptions(command: Command): Command {
   return command
     .option("--dry-run")
     .option("-m, --message <message>")
+    .option(
+      "--yes",
+      "push from the capshelf-owned data repo clone without asking",
+    )
     .option("--json");
 }
 
@@ -1122,13 +1129,14 @@ async function finishMutation(
     });
     return;
   }
-  const expectedHead = await headSha(dataRepo);
-  const sourceCommit = await commitMarketplaceMutation({
+  const sourceCommit = await commitMarketplaceChange({
     dataRepo,
-    expectedHead,
     message,
     ownedRoots,
     files,
+    opts,
+    label: `marketplace ${target}${context.plugin ? ` ${context.plugin}` : ""}`,
+    branchLabel: `marketplace-${target}-${context.plugin ?? marketplace}`,
   });
   printResult(opts, {
     verb: context.verb,
@@ -1147,6 +1155,64 @@ async function finishMutation(
     warnings,
   });
   if (!opts.json) printHandoff(target, dataRepo, context.plugin, marketplace);
+}
+
+/**
+ * From the capshelf-owned clone, the change is made in a worktree and
+ * published like a promote: pushed to a proposal branch or to the default
+ * branch, after consent.
+ */
+async function commitMarketplaceChange(input: {
+  dataRepo: string;
+  message: string;
+  ownedRoots: string[];
+  files: ProjectionFile[];
+  opts: CommonOptions;
+  label: string;
+  branchLabel: string;
+}): Promise<string> {
+  const { dataRepo, message, ownedRoots, files } = input;
+  const project = findProjectRoot();
+  const manifest = project ? await loadManifest(project) : null;
+  if (
+    manifest === null ||
+    !isOwnedClone(manifest, dataRepo) ||
+    (await originRemoteUrl(dataRepo)) === null
+  ) {
+    return await commitMarketplaceMutation({
+      dataRepo,
+      expectedHead: await headSha(dataRepo),
+      message,
+      ownedRoots,
+      files,
+    });
+  }
+  const outcome = await publishThroughOwnedClone<string>({
+    clone: dataRepo,
+    manifest,
+    yes: input.opts.yes === true,
+    json: input.opts.json === true,
+    verb: "marketplace",
+    run: async (worktree) => {
+      const commit = await commitMarketplaceMutation({
+        dataRepo: worktree,
+        expectedHead: await headSha(worktree),
+        message,
+        ownedRoots,
+        files,
+      });
+      return { value: commit, committed: true };
+    },
+    label: () => input.label,
+    branch: () => proposalBranchFor(input.branchLabel),
+    message: () => message,
+  });
+  if (!input.opts.json && outcome.push !== undefined) {
+    console.log(`  pushed to ${outcome.push.branch}`);
+    const url = outcome.push.pullRequest?.url;
+    if (url) console.log(`  pull request ${url}`);
+  }
+  return outcome.push?.commit ?? outcome.value;
 }
 
 function printResult(
