@@ -56,7 +56,7 @@ export function createProgram(): Command {
     .version(CLI_VERSION)
     .option(
       "-d, --data <path>",
-      `override data repo with a local path (resolution: --data > .capshelf/local.json > $${HOME_ENV}, no implicit default); remote data repo URLs are accepted by init only`,
+      `deprecated: override the data repo with a local path (resolution: --data > .capshelf/local.json > $${HOME_ENV} > the capshelf-owned clone of dataRepoUpstream); remote data repo URLs are accepted by init only`,
     );
 
   program.hook("preAction", printSystemPinNotices);
