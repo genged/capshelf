@@ -202,4 +202,25 @@ describe("settings edited in the project file", () => {
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
+  test(
+    "update keeps a proposed settings edit while its pull request is open",
+    async () => {
+      const { run, project } = await setup("pr");
+      await editSettings(project, (settings) => {
+        settings.model = "sonnet";
+      });
+      expect(
+        run(project, ["promote", "settings/tools", "--yes"]).exitCode,
+      ).toBe(0);
+      run(project, ["update"]);
+      const settings = JSON.parse(
+        await readFile(settingsPath(project), "utf-8"),
+      );
+      expect(settings.model).toBe("sonnet");
+      expect(run(project, ["status"]).stdout).toContain(
+        "proposed on propose/settings-tools",
+      );
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
 });

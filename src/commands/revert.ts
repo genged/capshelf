@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { isOwnedClone } from "../owned-clone";
-import { deleteLocalBranch, proposalBranch } from "../proposal";
+import { proposalBranch, retireProposalBranch } from "../proposal";
 import {
   assertDestructivePlanUnchanged,
   confirmDestructiveChanges,
@@ -436,7 +436,7 @@ export function registerRevert(program: Command): void {
         globalOpts(cmd).data === undefined &&
         isOwnedClone(manifest, dataRepo)
       ) {
-        await deleteLocalBranch(
+        await retireProposalBranch(
           dataRepo,
           proposalBranch(parsed.kind, parsed.name),
         );

@@ -51,6 +51,7 @@ import {
 import { askQuestion, confirmationContext } from "../destructive-change";
 import { normalizePath } from "../paths";
 import { isPromoteMode, setPromoteMode } from "../user-config";
+import { manifestUpstream } from "../owned-clone";
 import type { PromoteMode } from "../user-config";
 
 interface InitOptions {
@@ -134,6 +135,10 @@ export function registerInit(program: Command): void {
       const installMode = resolveInstallMode(manifest.installMode, opts);
       const lock = await loadLock(project);
 
+      // Parsed first: an invalid mode must stop init before it creates or
+      // clones anything.
+      const requestedMode =
+        opts.mode === undefined ? undefined : parseMode(opts.mode);
       let created: BootstrapInfo["created"];
       let input = opts.data ?? globalOpts(cmd).data;
       if (opts.new !== undefined) {
@@ -175,9 +180,6 @@ export function registerInit(program: Command): void {
             ...(created && { created }),
           };
           if (created) await setPromoteMode(resolved.upstream, created.mode);
-          else if (opts.mode !== undefined) {
-            await setPromoteMode(resolved.upstream, parseMode(opts.mode));
-          }
           dataRepo = await resolveDataRepo({
             override: resolved.clonePath,
             manifest,
@@ -246,6 +248,15 @@ export function registerInit(program: Command): void {
       const upstream = await initUpstream(dataRepo, opts, bootstrap?.upstream);
       if (upstream) manifest.dataRepoUpstream = upstream;
       else delete manifest.dataRepoUpstream;
+      if (requestedMode !== undefined && created === undefined) {
+        const recorded = manifestUpstream(manifest);
+        if (recorded === null) {
+          throw new PreconditionError(
+            "--mode needs a data repo URL, and this project records none",
+          );
+        }
+        await setPromoteMode(recorded, requestedMode);
+      }
 
       for (const item of SYSTEM_ITEMS) {
         const key = systemKey(item.kind, item.name);

@@ -8,7 +8,7 @@ import type { Manifest } from "./manifest";
 import { projectRoot } from "./paths";
 import { resolveDataRepo, resolveDataRepoSource } from "./data-repo";
 import { firstErrorLine } from "./errors";
-import { fetchMissingCommits } from "./owned-clone";
+import { fetchMissingCommits, isOwnedClone } from "./owned-clone";
 import { assertNoScopeCollisions } from "./status-core";
 
 export interface ProjectContext {
@@ -51,11 +51,13 @@ export async function resolveProjectDataRepo(
   project: string,
   manifest: Manifest,
   cmd: Command,
+  options: { clone?: boolean } = {},
 ): Promise<string> {
   const dataRepo = await resolveDataRepo({
     override: globalOpts(cmd).data,
     manifest,
     project,
+    clone: options.clone ?? true,
   });
   await assertDataRepoRoot(dataRepo);
   return dataRepo;
@@ -86,7 +88,11 @@ export async function prepareOwnedDataRepo(input: {
     console.error(`⚠ could not clone the data repo: ${firstErrorLine(error)}`);
     return;
   }
-  if (resolved.path === null || resolved.source !== "owned") return;
+  // `init` and `data migrate` record the owned path in local.json, so the
+  // path decides, not which entry named it.
+  if (resolved.path === null || !isOwnedClone(input.manifest, resolved.path)) {
+    return;
+  }
   if (input.offline === true) return;
   const commits = input.locks.flatMap((lock) =>
     Object.values(lock.items).flatMap((entry) =>

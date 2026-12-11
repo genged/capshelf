@@ -48,13 +48,43 @@ const METADATA_FILES = [
 
 type MetadataSnapshot = Map<string, Buffer | null>;
 
+/**
+ * `share --adopt` of a skills.sh skill also removes its row from the
+ * project's `skills-lock.json`, so that file is restored with the others.
+ */
+const PROJECT_FILES = ["skills-lock.json"] as const;
+
 async function snapshotMetadata(project: string): Promise<MetadataSnapshot> {
   const snapshot: MetadataSnapshot = new Map();
-  for (const name of METADATA_FILES) {
-    const path = join(project, METADATA_DIR, name);
+  const paths = [
+    ...METADATA_FILES.map((name) => join(project, METADATA_DIR, name)),
+    ...PROJECT_FILES.map((name) => join(project, name)),
+  ];
+  for (const path of paths) {
     snapshot.set(path, existsSync(path) ? await readFile(path) : null);
   }
   return snapshot;
+}
+
+/**
+ * Holds what the inner share prints until the push is done, so a refused or
+ * failed push never leaves a "shared" line or a `committed: true` document on
+ * stdout.
+ */
+async function withHeldStdout<T>(
+  action: () => Promise<T>,
+): Promise<{ value: T; held: string }> {
+  const lines: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  };
+  try {
+    const value = await action();
+    return { value, held: lines.join("\n") };
+  } finally {
+    console.log = original;
+  }
 }
 
 async function restoreMetadata(snapshot: MetadataSnapshot): Promise<void> {
@@ -101,6 +131,7 @@ export async function shareThroughOwnedClone(input: {
   const manifest = await loadManifest(project);
   const snapshot = await snapshotMetadata(project);
   let wrote = false;
+  let held = "";
   try {
     const outcome = await publishThroughOwnedClone<null>({
       clone: input.clone,
@@ -111,26 +142,66 @@ export async function shareThroughOwnedClone(input: {
       run: async (worktree) => {
         const before = await headSha(worktree);
         wrote = true;
-        await input.share({
-          ...opts,
-          boundRepo: worktree,
-          suppressGuidance: true,
-        });
+        held = (
+          await withHeldStdout(() =>
+            input.share({
+              ...opts,
+              boundRepo: worktree,
+              suppressGuidance: true,
+            }),
+          )
+        ).held;
         return { value: null, committed: (await headSha(worktree)) !== before };
       },
       label: () => `${kind}/${name}`,
       branch: () => proposalBranch(kind, name),
       message: () => opts.message ?? `capshelf: share ${kind}/${name}`,
     });
-    if (outcome.mode === "pr" && outcome.push !== undefined) {
-      await restoreMetadata(snapshot);
+    const proposed = outcome.mode === "pr" && outcome.push !== undefined;
+    if (proposed) await restoreMetadata(snapshot);
+    if (opts.json) printShareJson(held, outcome, proposed);
+    else {
+      // In pr mode the inner "shared" report is not true for this project.
+      if (!proposed && held.length > 0) console.log(held);
+      printShareOutcome(outcome, `${kind}/${name}`);
     }
-    if (!opts.json) printShareOutcome(outcome, `${kind}/${name}`);
     return outcome;
   } catch (error) {
     if (wrote) await restoreMetadata(snapshot);
     throw error;
   }
+}
+
+/** The inner JSON document, plus the push and whether the project tracks it. */
+function printShareJson(
+  held: string,
+  outcome: PublishOutcome<null>,
+  proposed: boolean,
+): void {
+  let document: unknown;
+  try {
+    document = JSON.parse(held);
+  } catch {
+    if (held.length > 0) console.log(held);
+    return;
+  }
+  const base =
+    document !== null &&
+    typeof document === "object" &&
+    !Array.isArray(document)
+      ? document
+      : { result: document };
+  console.log(
+    JSON.stringify(
+      {
+        ...base,
+        ...(outcome.push !== undefined && { push: outcome.push }),
+        ...(proposed && { tracked: false }),
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 function printShareOutcome(outcome: PublishOutcome<null>, item: string): void {

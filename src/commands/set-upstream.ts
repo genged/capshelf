@@ -117,7 +117,7 @@ async function moveLocalDataRepo(input: {
       throw new CliError(`could not push to ${input.to}: ${run.stderr}`);
     }
   }
-  const clone = await ensureOwnedClone(input.to);
+  const clone = await ensureOwnedClone(input.to, input.url);
   // The user chose a mode for the old repo; the same choice applies here.
   const { mode } = await promoteModeFor(input.from);
   await setPromoteMode(input.to, mode);

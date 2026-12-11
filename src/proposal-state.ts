@@ -4,13 +4,7 @@
  */
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import {
-  isAncestor,
-  showAtCommit,
-  sourceRead,
-  sourceReadText,
-  sourceWrite,
-} from "./git";
+import { isAncestor, showAtCommit, sourceRead, sourceReadText } from "./git";
 import { subagentSourceCandidates } from "./subagents";
 import { stableStringifyConfig } from "./config-values";
 import { fragmentProjectEdits } from "./fragment-project-edits";
@@ -25,7 +19,7 @@ import type { Manifest } from "./manifest";
 import { namedFilesEqual } from "./merge-tree";
 import { isOwnedClone } from "./owned-clone";
 import type { Scope } from "./promote-core";
-import { proposalBranch, refExists } from "./proposal";
+import { proposalBranch, refExists, retireProposalBranch } from "./proposal";
 
 export interface ProposalFacts {
   branch: string;
@@ -150,12 +144,10 @@ export async function removeFinishedProposal(input: {
 }): Promise<void> {
   if (!isOwnedClone(input.manifest, input.dataRepo)) return;
   if (await proposalFinished(input)) {
-    await sourceWrite(input.dataRepo, [
-      "branch",
-      "--quiet",
-      "-D",
+    await retireProposalBranch(
+      input.dataRepo,
       proposalBranch(input.kind, input.name),
-    ]);
+    );
   }
 }
 

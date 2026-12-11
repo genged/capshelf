@@ -30,11 +30,12 @@ import { dataRepoScope } from "./path-safety";
 import type { PushOutcome } from "./promote-core";
 import {
   changeSummary,
-  commitOntoBranch,
+  commitForBranch,
   defaultBranch,
   fastForwardMain,
   openPullRequest,
   pushRef,
+  recordPushedBranch,
   withDetachedWorktree,
 } from "./proposal";
 import { promoteModeFor } from "./user-config";
@@ -201,14 +202,19 @@ export async function publishThroughOwnedClone<T>(
         return { value, mode, push: { mode, branch: baseBranch, commit } };
       }
 
-      const proposed = await commitOntoBranch({
+      const proposed = await commitForBranch({
         clone,
         base,
         commit,
         branch,
         message: input.message(value),
       });
-      const push = await pushRef(clone, `refs/heads/${branch}`, branch);
+      const push = await pushRef(
+        clone,
+        proposed.commit,
+        branch,
+        proposed.lease,
+      );
       if (!push.ok) {
         throw new PreconditionError(
           `could not push ${branch}: ${push.stderr}`,
@@ -217,6 +223,7 @@ export async function publishThroughOwnedClone<T>(
           },
         );
       }
+      await recordPushedBranch(clone, branch, proposed.commit);
       await restoreCarried(clone, carried);
       const pullRequest = await openPullRequest({
         upstream,
@@ -230,7 +237,7 @@ export async function publishThroughOwnedClone<T>(
         push: {
           mode,
           branch,
-          commit: proposed,
+          commit: proposed.commit,
           pullRequest: { url: pullRequest.url, state: pullRequest.state },
         },
       };

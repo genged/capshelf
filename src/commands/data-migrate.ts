@@ -27,6 +27,7 @@ import {
   sourceWrite,
 } from "../git";
 import { HOME_ENV, PRODUCT_NAME } from "../identity";
+import { isRemoteDataUrl } from "../data-bootstrap";
 import { loadLocalConfig, saveLocalConfig } from "../local-config";
 import { loadLocalLock, loadLock } from "../lock";
 import type { Lock } from "../lock";
@@ -233,7 +234,16 @@ export function buildDataMigrate(name: string): Command {
         manifest.dataRepoUpstream = upstream;
         await saveManifest(project, manifest);
       }
-      const clone = await ensureOwnedClone(upstream);
+      // Clone through the old clone's origin as written, so SSH access works.
+      // An origin that is a filesystem path is not a URL, so it is not used.
+      const origin =
+        bareCopy === undefined && !switched
+          ? (await originRemoteUrl(from))?.trim()
+          : undefined;
+      const clone = await ensureOwnedClone(
+        upstream,
+        origin !== undefined && isRemoteDataUrl(origin) ? origin : upstream,
+      );
       const { missing } = await fetchMissingCommits(clone, commits);
       await saveLocalConfig(project, {
         dataRepo: clone,

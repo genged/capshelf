@@ -255,7 +255,10 @@ export function registerApply(program: Command): void {
           });
         }
         const dataRepo = needsDataRepo
-          ? await resolveProjectDataRepo(project, manifest, cmd)
+          ? await resolveProjectDataRepo(project, manifest, cmd, {
+              // Offline and dry runs report a missing clone instead.
+              clone: opts.offline !== true && opts.dryRun !== true,
+            })
           : undefined;
 
         const memo = new GitReadMemo();

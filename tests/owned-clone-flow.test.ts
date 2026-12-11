@@ -593,4 +593,155 @@ describe("capshelf-owned data repo clone", () => {
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
+  test(
+    "a second proposal after a merge starts over, also when the host kept the old branch",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await $`git -C ${r.seed} fetch -q`.quiet();
+      await $`git -C ${r.seed} merge -q --squash origin/propose/skills-hello`
+        .quiet()
+        .nothrow();
+      await $`git -C ${r.seed} commit -qam ${"hello (#1)"}`.quiet();
+      await $`git -C ${r.seed} push -q origin main`.quiet();
+      // The host keeps propose/skills-hello after the merge.
+      expect(m.run(p, ["update", "hello"]).exitCode).toBe(0);
+      await appendFile(skillPath(p), "v3\n");
+      const again = m.run(p, ["promote", "hello", "-m", "v3", "--yes"]);
+      expect(again.exitCode).toBe(0);
+      const tip =
+        await $`git -C ${r.remote} log -1 --format=%s propose/skills-hello`
+          .quiet()
+          .text();
+      expect(tip.trim()).toBe("v3");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a refused push leaves no local proposal branch",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      const hook = join(r.remote, "hooks", "pre-receive");
+      await writeFile(hook, "#!/bin/sh\necho refused >&2\nexit 1\n");
+      await $`chmod +x ${hook}`.quiet();
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(3);
+      const upstream = normalizeRemoteUrl(r.url, { allowFileUrls: true })!;
+      const clone = ownedClonePath(upstream, m.env);
+      const branches = await $`git -C ${clone} branch --list ${"propose/*"}`
+        .quiet()
+        .text();
+      expect(branches.trim()).toBe("");
+      expect(m.run(p, ["status"]).stdout).not.toContain("proposed on");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "status after init fetches a pinned commit that a teammate pushed",
+    async () => {
+      const { m, r, p } = await setup("direct");
+      const teammate = await machine();
+      const theirs = await project();
+      expect(
+        teammate.run(theirs, ["init", "--data", r.url, "--no-pick"]).exitCode,
+      ).toBe(0);
+      expect(teammate.run(theirs, ["add", "hello"]).exitCode).toBe(0);
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await writeFile(
+        join(theirs, ".capshelf", "capshelf.lock.json"),
+        await lockText(p),
+      );
+      await writeFile(skillPath(theirs), await readFile(skillPath(p)));
+      expect(teammate.run(theirs, ["status", "--strict"]).exitCode).toBe(0);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "apply --offline and apply --dry-run never clone",
+    async () => {
+      const { r, p } = await setup("pr");
+      const other = await machine();
+      const copy = await project();
+      await mkdir(join(copy, ".capshelf"), { recursive: true });
+      for (const name of ["capshelf.json", "capshelf.lock.json"]) {
+        await writeFile(
+          join(copy, ".capshelf", name),
+          await readFile(join(p, ".capshelf", name)),
+        );
+      }
+      const upstream = normalizeRemoteUrl(r.url, { allowFileUrls: true })!;
+      const clone = ownedClonePath(upstream, other.env);
+      expect(other.run(copy, ["apply", "--offline"]).exitCode).toBe(6);
+      expect(other.run(copy, ["apply", "--dry-run"]).exitCode).toBe(6);
+      expect(existsSync(clone)).toBe(false);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "share --json prints one document after the push, and nothing when refused",
+    async () => {
+      const { m, p } = await setup("pr");
+      const dir = join(p, ".agents", "skills", "newone");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, "SKILL.md"),
+        "---\nname: newone\ndescription: d\n---\nbody\n",
+      );
+      const args = ["share", "skills/newone", "--to", "project", "--json"];
+      const refused = m.run(p, args);
+      expect(refused.exitCode).toBe(3);
+      expect(refused.stdout).toBe("");
+      const shared = m.run(p, [...args, "--yes"]);
+      expect(shared.exitCode).toBe(0);
+      const document = JSON.parse(shared.stdout);
+      expect(document.push.branch).toBe("propose/skills-newone");
+      expect(document.tracked).toBe(false);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "init --mode applies on a cloned project, and a bad mode creates nothing",
+    async () => {
+      const { r, p } = await setup("pr");
+      const other = await machine();
+      const copy = await project();
+      await mkdir(join(copy, ".capshelf"), { recursive: true });
+      for (const name of ["capshelf.json", "capshelf.lock.json"]) {
+        await writeFile(
+          join(copy, ".capshelf", name),
+          await readFile(join(p, ".capshelf", name)),
+        );
+      }
+      expect(
+        other.run(copy, ["init", "--mode", "direct", "--no-pick"]).exitCode,
+      ).toBe(0);
+      expect(other.run(copy, ["config", "promote-mode"]).stdout).toContain(
+        "direct",
+      );
+      const fresh = await project();
+      expect(
+        other.run(fresh, ["init", "--new", "local", "--mode", "sideways"])
+          .exitCode,
+      ).toBe(3);
+      expect(
+        existsSync(
+          join(
+            other.env.XDG_DATA_HOME!,
+            "capshelf",
+            "repos",
+            "agent-config.git",
+          ),
+        ),
+      ).toBe(false);
+      expect(r.remote).toBeTruthy();
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
 });

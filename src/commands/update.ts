@@ -394,7 +394,9 @@ export function registerUpdate(program: Command): void {
           return entry.source === "data" && entry.local !== true;
         });
         const dataRepo = needsDataRepo
-          ? await resolveProjectDataRepo(project, manifest, cmd)
+          ? await resolveProjectDataRepo(project, manifest, cmd, {
+              clone: opts.offline !== true && opts.dryRun !== true,
+            })
           : undefined;
         if (dataRepo) {
           await assertRepoClean(dataRepo);
@@ -2311,8 +2313,16 @@ async function planUpdatePreflight(
         continue;
       }
       // Edits that this machine proposed, and that the default branch now
-      // replaces, are not lost: they are on the proposal branches.
+      // replaces, are not lost: they are on the proposal branches. While no
+      // owner's pin moves, the pull request is still open, so the edit stays.
+      const ownerMoved = (fragmentOwners.get(plan.target) ?? []).some(
+        (owner) =>
+          owner.outcome.fragment?.entry !== undefined &&
+          entryIdentity(owner.outcome.fragment.entry) !==
+            entryIdentity(owner.entry),
+      );
       if (
+        ownerMoved &&
         ctx.dataRepo !== undefined &&
         (await outputEditsProposed({
           project: ctx.project,

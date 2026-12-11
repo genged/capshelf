@@ -6,7 +6,8 @@
  * separate worktrees.
  */
 import { existsSync } from "node:fs";
-import { open, readFile, rm } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { link, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultClonePath, ensureClone } from "./data-bootstrap";
 import { PreconditionError } from "./errors";
@@ -49,9 +50,17 @@ export function isOwnedClone(
 }
 
 /** Clones the upstream into the derived path when no clone is there. */
-export async function ensureOwnedClone(upstream: string): Promise<string> {
+/**
+ * `cloneUrl` is the URL as the user wrote it, for example an SSH form. The
+ * normalized upstream is https, which SSH-only credentials cannot use, so it
+ * serves as the identity only.
+ */
+export async function ensureOwnedClone(
+  upstream: string,
+  cloneUrl: string = upstream,
+): Promise<string> {
   const path = ownedClonePath(upstream);
-  await ensureClone(upstream, path, upstream, {
+  await ensureClone(cloneUrl, path, upstream, {
     subject: "capshelf data repo clone",
     repair: `move it away, and capshelf clones the upstream again:\n  mv ${path} ${path}.old`,
     cloneFailure:
@@ -78,11 +87,16 @@ function processAlive(pid: number): boolean {
   }
 }
 
+/**
+ * The PID is written to a private file first, and `link` publishes it in one
+ * step. Another process never sees an empty lock file, so it cannot mistake a
+ * new lock for a stale one.
+ */
 async function tryAcquire(path: string): Promise<boolean> {
+  const draft = `${path}.${process.pid}.${randomBytes(4).toString("hex")}`;
+  await writeFile(draft, `${process.pid}\n`);
   try {
-    const handle = await open(path, "wx");
-    await handle.writeFile(`${process.pid}\n`);
-    await handle.close();
+    await link(draft, path);
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -95,6 +109,8 @@ async function tryAcquire(path: string): Promise<boolean> {
       await rm(path, { force: true });
     }
     return false;
+  } finally {
+    await rm(draft, { force: true });
   }
 }
 
