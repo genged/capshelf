@@ -25,6 +25,7 @@ import {
   MANIFEST_FILE,
   METADATA_DIR,
   PRODUCT_NAME,
+  REMOTES_LOCK_FILE,
 } from "../identity";
 import { loadManifest } from "../manifest";
 import type { ItemKind } from "../master";
@@ -35,11 +36,14 @@ import { findProjectRoot, normalizePath } from "../paths";
 import { proposalBranch } from "../proposal";
 import type { ShareOptions } from "./share-named";
 
+// `share --adopt` also releases a remote row, so the remotes lock is restored
+// with the others.
 const METADATA_FILES = [
   MANIFEST_FILE,
   LOCK_FILE,
   LOCAL_CONFIG_FILE,
   LOCAL_LOCK_FILE,
+  REMOTES_LOCK_FILE,
 ] as const;
 
 type MetadataSnapshot = Map<string, Buffer | null>;
