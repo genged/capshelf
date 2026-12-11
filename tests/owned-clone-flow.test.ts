@@ -488,4 +488,86 @@ describe("capshelf-owned data repo clone", () => {
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
+  test(
+    "data migrate pushes promotes that were never pushed and binds the owned clone",
+    async () => {
+      const m = await machine();
+      const r = await remoteWithSkill();
+      const mine = join(await tempDir("capshelf-owned-mine-"), "mine");
+      await $`git clone -q ${r.url} ${mine}`.quiet();
+      const p = await project();
+      expect(m.run(p, ["init", "--data", mine, "--no-pick"]).exitCode).toBe(0);
+      expect(m.run(p, ["add", "hello"]).exitCode).toBe(0);
+      await appendFile(skillPath(p), "v2\n");
+      // The old flow commits in the user's clone and never pushes.
+      expect(m.run(p, ["promote", "hello"]).exitCode).toBe(0);
+
+      const refused = m.run(p, ["data", "migrate"]);
+      expect(refused.exitCode).toBe(3);
+      const migrated = m.run(p, ["data", "migrate", "--yes", "--json"]);
+      expect(migrated.exitCode).toBe(0);
+      const report = JSON.parse(migrated.stdout);
+      expect(report.unpushed).toHaveLength(1);
+      expect(report.pushedBranch).toStartWith("propose/migrate-");
+      expect(await remoteBranches(r.remote)).toContain(report.pushedBranch);
+      const upstream = normalizeRemoteUrl(r.url, { allowFileUrls: true })!;
+      expect(report.clone).toBe(ownedClonePath(upstream, m.env));
+      expect(report.missing).toEqual([]);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "data migrate copies a data repo with no remote to a bare repo",
+    async () => {
+      const m = await machine();
+      const solo = await tempDir("capshelf-owned-solo-");
+      await $`git -C ${solo} init -q -b main`.quiet();
+      await $`git -C ${solo} config user.name solo`.quiet();
+      await $`git -C ${solo} config user.email solo@example.invalid`.quiet();
+      await mkdir(join(solo, "skills", "hello"), { recursive: true });
+      await writeFile(
+        join(solo, "skills", "hello", "SKILL.md"),
+        "---\nname: hello\ndescription: d\n---\nv1\n",
+      );
+      await $`git -C ${solo} add -A`.quiet();
+      await $`git -C ${solo} commit -qm ${"hello"}`.quiet();
+      const p = await project();
+      expect(
+        m.run(p, ["init", "--data", solo, "--no-upstream", "--no-pick"])
+          .exitCode,
+      ).toBe(0);
+      expect(m.run(p, ["add", "hello"]).exitCode).toBe(0);
+      expect(m.run(p, ["data", "migrate", "--yes"]).exitCode).toBe(0);
+      const manifest = await file(join(p, ".capshelf", "capshelf.json")).json();
+      expect(manifest.dataRepoUpstream).toStartWith("file:///");
+      expect(m.run(p, ["status", "--strict"]).exitCode).toBe(0);
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "data upstream moves a data repo on this machine with its history",
+    async () => {
+      const m = await machine();
+      const p = await project();
+      expect(m.run(p, ["init", "--new", "local", "--no-pick"]).exitCode).toBe(
+        0,
+      );
+      const hosted = join(await tempDir("capshelf-owned-hosted-"), "h.git");
+      await $`git init -q --bare -b main ${hosted}`.quiet();
+      const url = pathToFileURL(hosted).href;
+      expect(m.run(p, ["data", "upstream", url]).exitCode).toBe(3);
+      expect(m.run(p, ["data", "upstream", url, "--yes"]).exitCode).toBe(0);
+      const log = await $`git -C ${hosted} log --oneline main`.quiet().text();
+      expect(log).toContain("initialize shared agent config");
+      const manifest = await file(join(p, ".capshelf", "capshelf.json")).json();
+      expect(manifest.dataRepoUpstream).toBe(
+        normalizeRemoteUrl(url, { allowFileUrls: true }),
+      );
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
 });

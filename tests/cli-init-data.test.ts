@@ -591,7 +591,7 @@ describe("cli integration", () => {
     );
   });
 
-  test("init requires --no-upstream for file:// origins", async () => {
+  test("init records a file:// origin as the upstream", async () => {
     const project = await tempRepo("capshelf-file-origin-project-");
     const dataRepo = await tempRepo("capshelf-file-origin-data-", {
       origin: "file:///tmp/some/mirror",
@@ -606,30 +606,14 @@ describe("cli integration", () => {
       stderr: "pipe",
     });
 
-    expect(result.exitCode).toBe(3);
-    expect(result.stderr.toString()).toContain(
-      "could not determine a portable data repo upstream",
-    );
-    expect(
-      await file(join(project, ".capshelf", "capshelf.json")).exists(),
-    ).toBe(false);
-
-    const explicit = Bun.spawnSync({
-      cmd: [process.execPath, cli, "init", "--data", dataRepo, "--no-upstream"],
-      cwd: project,
-      env: process.env,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-
-    expect(explicit.exitCode).toBe(0);
+    expect(result.exitCode).toBe(0);
     const manifest = await file(
       join(project, ".capshelf", "capshelf.json"),
     ).json();
-    expect(manifest.dataRepoUpstream).toBeUndefined();
+    expect(manifest.dataRepoUpstream).toBe("file:///tmp/some/mirror");
   });
 
-  test("set-upstream rejects file:// URLs", async () => {
+  test("set-upstream records a file:// URL of a data repo on disk", async () => {
     const project = await tempRepo("capshelf-set-upstream-file-project-");
     const dataRepo = await tempRepo("capshelf-set-upstream-file-data-");
     const cli = join(import.meta.dir, "..", "src", "cli.ts");
@@ -651,14 +635,11 @@ describe("cli integration", () => {
       stderr: "pipe",
     });
 
-    expect(result.exitCode).toBe(3);
-    expect(result.stderr.toString()).toContain(
-      "unsupported git remote URL: file:///tmp/some/mirror",
-    );
+    expect(result.exitCode).toBe(0);
     const manifest = await file(
       join(project, ".capshelf", "capshelf.json"),
     ).json();
-    expect(manifest.dataRepoUpstream).toContain("https://example.invalid/");
+    expect(manifest.dataRepoUpstream).toBe("file:///tmp/some/mirror");
   });
 
   test("init rejects owner/repo shorthand with exit code 3", async () => {

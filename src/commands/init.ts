@@ -537,7 +537,10 @@ async function initUpstream(
   }
 
   const origin = await originRemoteUrl(dataRepo);
-  const normalized = origin ? normalizeRemoteUrl(origin) : null;
+  // A file:// origin names a data repo on disk, which is a URL too.
+  const normalized = origin
+    ? normalizeRemoteUrl(origin, { allowFileUrls: true })
+    : null;
   if (normalized) return normalized;
 
   throw new PreconditionError(
