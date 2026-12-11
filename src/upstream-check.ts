@@ -12,7 +12,10 @@ export class UpstreamVerificationError extends CheckFailedError {}
 
 export function normalizedManifestUpstream(manifest: Manifest): string | null {
   if (!manifest.dataRepoUpstream) return null;
-  const normalized = normalizeRemoteUrl(manifest.dataRepoUpstream);
+  // A local data repo made by `init --new` records a file:// upstream.
+  const normalized = normalizeRemoteUrl(manifest.dataRepoUpstream, {
+    allowFileUrls: true,
+  });
   if (!normalized) {
     throw new Error(
       `invalid dataRepoUpstream in ${METADATA_DIR}/${MANIFEST_FILE}: ${manifest.dataRepoUpstream}`,
@@ -39,7 +42,7 @@ export async function verifyDataRepoUpstream(
     );
   }
 
-  const normalizedOrigin = normalizeRemoteUrl(origin);
+  const normalizedOrigin = normalizeRemoteUrl(origin, { allowFileUrls: true });
   if (normalizedOrigin !== upstream) {
     throw new UpstreamVerificationError(
       `data repo at ${dataRepo} is bound to the wrong upstream.\n\n` +

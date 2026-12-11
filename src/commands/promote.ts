@@ -17,6 +17,10 @@ export function registerPromote(program: Command): void {
       "intentionally overwrite data-repo content newer than this project's lock",
     )
     .option("-m, --message <msg>", "git commit message")
+    .option(
+      "--yes",
+      "push from the capshelf-owned data repo clone without asking",
+    )
     .option("--json", "output JSON")
     .action(
       async (

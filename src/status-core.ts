@@ -100,6 +100,11 @@ export interface StatusRow {
   upstreamSha: string | null;
   upstreamDirty?: boolean;
   sourceCommit?: string;
+  /**
+   * The proposal branch in the capshelf-owned clone that holds exactly the
+   * project's local change.
+   */
+  proposedOn?: string;
   local?: true;
   localReason?: string;
   cliVersion?: string;

@@ -1,3 +1,4 @@
+import { proposalFor } from "./proposal-state";
 import { GitReadMemo } from "./git-read-memo";
 /**
  * The command and the web UI share this function so a dashboard row is always
@@ -608,6 +609,24 @@ export async function buildStatusReport(
         ...(ref !== undefined && { ref }),
       })),
     );
+  }
+
+  for (const row of rows) {
+    if (
+      row.source !== "data" ||
+      (row.state !== "drifted_local" && row.state !== "drifted_and_update")
+    ) {
+      continue;
+    }
+    const proposal = await proposalFor({
+      project,
+      dataRepo,
+      manifest: input.manifest,
+      kind: row.kind,
+      name: row.name,
+      scope: row.scope,
+    });
+    if (proposal?.matchesLocal === true) row.proposedOn = proposal.branch;
   }
 
   const invocations = rows.some((row) => row.kind === "skills")

@@ -960,8 +960,9 @@ describe("cli integration", () => {
     expect(stderr).toContain(
       "upstream (per .capshelf/capshelf.json): https://github.com/acme/agent-config",
     );
-    expect(stderr).toContain(`git clone ${upstream} <path>`);
-    expect(stderr).toContain("capshelf set-data <path>");
+    // With no binding, apply clones the upstream into the owned path; this
+    // upstream does not exist, so the clone fails and names its error.
+    expect(stderr).toContain("capshelf could not clone it:");
     expect(stderr).toContain("capshelf apply");
   });
 

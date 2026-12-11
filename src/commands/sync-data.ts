@@ -4,6 +4,7 @@ import { resolveDataRepo } from "../data-repo";
 import { loadManifest } from "../manifest";
 import { assertIsGitRepo } from "../git";
 import { globalOpts } from "../global-options";
+import { SYNC_DEPRECATION } from "../deprecations";
 import { PreconditionError, ResultExitError } from "../errors";
 import {
   explicitSyncCommand,
@@ -23,6 +24,7 @@ export function buildSyncData(name: string): Command {
     )
     .option("--json", "output JSON")
     .action(async (opts: SyncDataOptions, cmd: Command) => {
+      console.error(SYNC_DEPRECATION);
       const project = projectRoot();
       const manifest = await loadManifest(project);
       const override = globalOpts(cmd).data;

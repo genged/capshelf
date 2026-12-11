@@ -115,13 +115,14 @@ export function describe(r: StatusRow, dataRepo: string | null): string {
 }
 
 function driftDescription(r: StatusRow): string {
+  const proposed = r.proposedOn ? ` · proposed on ${r.proposedOn}` : "";
   const differences = r.installDifferences ?? [];
   if (differences.length === 0) {
-    return `drifted (current ${shortIdentity(r.currentSha ?? "missing")})`;
+    return `drifted (current ${shortIdentity(r.currentSha ?? "missing")})${proposed}`;
   }
   const kinds = [...new Set(differences.map((d) => d.kind))].join(", ");
   const count = differences.length;
-  return `drifted (${count} ${count === 1 ? "file" : "files"}: ${kinds})`;
+  return `drifted (${count} ${count === 1 ? "file" : "files"}: ${kinds})${proposed}`;
 }
 
 export interface FormatStatusHumanInput {

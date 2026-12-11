@@ -1,4 +1,7 @@
 import type { Command } from "commander";
+import { proposalFinished, proposalFor } from "../proposal-state";
+import { deleteLocalBranch, proposalBranch } from "../proposal";
+import { isOwnedClone, syncOwnedClone } from "../owned-clone";
 import { GitReadMemo } from "../git-read-memo";
 import { loadProjectContext, resolveProjectDataRepo } from "../command-context";
 import {
@@ -400,6 +403,8 @@ export function registerUpdate(program: Command): void {
                 project,
                 dataRepo,
                 globalOpts(cmd).data !== undefined,
+                globalOpts(cmd).data === undefined &&
+                  isOwnedClone(manifest, dataRepo),
               )
             : null;
 
@@ -748,6 +753,9 @@ export function registerUpdate(program: Command): void {
           discardLocal: opts.discardLocal === true,
         });
         results.push(...remoteOutcome.results);
+        if (dataRepo !== undefined && isOwnedClone(manifest, dataRepo)) {
+          await removeFinishedProposals(dataRepo, results);
+        }
 
         printUpdateOutput({
           project,
@@ -778,6 +786,30 @@ export function registerUpdate(program: Command): void {
     );
 }
 
+/**
+ * Deletes the local proposal branch of each item whose proposal the remote
+ * finished: merged, or deleted after a review.
+ */
+async function removeFinishedProposals(
+  dataRepo: string,
+  results: readonly UpdateResult[],
+): Promise<void> {
+  for (const result of results) {
+    if (result.action === "error" || result.action === "held") continue;
+    const parsed = parseLockKey(result.key);
+    if (parsed.source !== "data" || !isCopyDirectoryItemKind(parsed.kind)) {
+      continue;
+    }
+    const input = { dataRepo, kind: parsed.kind, name: parsed.name };
+    if (await proposalFinished(input)) {
+      await deleteLocalBranch(
+        dataRepo,
+        proposalBranch(parsed.kind, parsed.name),
+      );
+    }
+  }
+}
+
 interface UpdateDataSync {
   state: SyncState;
   before: string | null;
@@ -789,6 +821,7 @@ async function syncBeforeUpdate(
   project: string,
   dataRepo: string,
   chosenOnCommandLine: boolean,
+  ownedClone?: boolean,
 ): Promise<UpdateDataSync | null> {
   const refusal = chosenOnCommandLine
     ? null
@@ -800,9 +833,12 @@ async function syncBeforeUpdate(
     return null;
   }
   try {
-    const report = await syncData(dataRepo, {
-      fetchTimeoutMs: UPDATE_FETCH_TIMEOUT_MS,
-    });
+    const owned = ownedClone === true;
+    const report = owned
+      ? await syncOwnedClone(dataRepo)
+      : await syncData(dataRepo, {
+          fetchTimeoutMs: UPDATE_FETCH_TIMEOUT_MS,
+        });
     const warning = syncWarning(report);
     if (warning !== null) console.error(`⚠ ${warning}`);
     return { state: report.state, before: report.before, after: report.after };
@@ -2100,7 +2136,26 @@ async function planUpdatePreflight(
           memo: ctx.memo,
         });
         snapshotParts.push(...planned.snapshotParts);
-        if (
+        // An edit that this machine proposed lives on the proposal branch.
+        // When the default branch moves, the edit was merged, changed in
+        // review, or replaced, so the new version replaces it without a
+        // question.
+        const proposed =
+          planned.changes.length > 0 &&
+          entryIdentity(selectedEntry) !== entryIdentity(currentEntry) &&
+          (
+            await proposalFor({
+              project: ctx.project,
+              dataRepo: ctx.dataRepo,
+              manifest: ctx.manifest,
+              kind: parsed.kind,
+              name: parsed.name,
+              scope: target.scope,
+            })
+          )?.matchesLocal === true;
+        if (proposed) {
+          snapshotParts.push(`proposed:${target.scope}:${target.key}`);
+        } else if (
           ctx.discardLocal !== true &&
           planned.changes.length > 0 &&
           planned.currentUnresolved !== true

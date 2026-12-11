@@ -114,12 +114,17 @@ import { validatePromotePreview } from "../promote-preview";
 import type { PromotePreviewGuard } from "../promote-preview";
 import { sanitizeDisplayText } from "../pick-core";
 import { unwatchedPathsForItem } from "../promote-catalog";
+import { globalOpts } from "../global-options";
+import { isOwnedClone } from "../owned-clone";
+import { promoteThroughOwnedClone } from "./promote-owned";
 
 export interface PromoteOptions {
   message?: string;
   json?: boolean;
   local?: boolean;
   staleOk?: boolean;
+  /** Consent to push from the capshelf-owned clone without a question. */
+  yes?: boolean;
   suppressGuidance?: boolean;
   /**
    * Not a CLI flag: pins the catalog's repo so `capshelf data bind` in another
@@ -172,9 +177,43 @@ export async function promoteOne(
   let result: PromoteResult;
   let saveProject = false;
   let saveLocal = false;
-  const writableLock = assertWritableLock(lock, "capshelf promote");
-  const writableLocalLock = assertWritableLock(localLock, "capshelf promote");
-  if (opts.local) {
+  let writableLock = assertWritableLock(lock, "capshelf promote");
+  let writableLocalLock = assertWritableLock(localLock, "capshelf promote");
+  const owned =
+    globalOpts(cmd).data === undefined &&
+    isOwnedClone(manifest, dataRepo) &&
+    (await originRemoteUrl(dataRepo)) !== null;
+  if (owned) {
+    const outcome = await promoteThroughOwnedClone({
+      project,
+      clone: dataRepo,
+      manifest,
+      projectLock: writableLock,
+      localLock: writableLocalLock,
+      ref,
+      local: opts.local === true,
+      yes: opts.yes === true,
+      json: opts.json === true,
+      ...(opts.message !== undefined && { message: opts.message }),
+      promoteIn: (repo, projectLock, localLock) =>
+        opts.local
+          ? promoteLocalTracked(project, repo, localLock, ref, opts)
+          : promoteProjectTracked(
+              project,
+              repo,
+              manifest,
+              projectLock,
+              localLock,
+              ref,
+              opts,
+            ),
+    });
+    result = outcome.result;
+    writableLock = outcome.projectLock;
+    writableLocalLock = outcome.localLock;
+    if (opts.local) saveLocal = true;
+    else saveProject = true;
+  } else if (opts.local) {
     result = await promoteLocalTracked(
       project,
       dataRepo,
@@ -215,16 +254,49 @@ export async function promoteOne(
     );
     return result;
   }
-  console.log(
-    `✓ ${result.action} data/${result.kind}/${result.name} @ ${result.sha}`,
-  );
-  console.log(`  source commit: ${result.sourceCommit}`);
+  printPromoteResult(result);
   printRuntimeWarnings(result.runtimeWarnings);
   printPrivateDotenvWarnings(result.privateDotenvWarnings);
-  if (result.committed && !opts.suppressGuidance) {
+  if (result.committed && !owned && !opts.suppressGuidance) {
     await printShareUpstreamGuidance(dataRepo);
   }
   return result;
+}
+
+function printPromoteResult(result: PromoteResult): void {
+  const item = `${result.kind}/${result.name}`;
+  const push = result.push;
+  if (push === undefined) {
+    console.log(`✓ ${result.action} data/${item} @ ${result.sha}`);
+    console.log(`  source commit: ${result.sourceCommit}`);
+    return;
+  }
+  if (push.mode === "direct") {
+    console.log(`✓ ${result.action} data/${item} @ ${result.sha}`);
+    console.log(`  source commit: ${result.sourceCommit}`);
+    console.log(`  pushed to ${push.branch}`);
+    return;
+  }
+  console.log(`✓ proposed data/${item} on ${push.branch}`);
+  console.log(`  commit ${push.commit.slice(0, 7)}, pushed`);
+  const pr = push.pullRequest;
+  if (pr?.state === "opened") console.log(`  pull request ${pr.url}`);
+  else if (pr?.state === "updated") console.log(`  updated ${pr.url}`);
+  else if (pr?.state === "open-manually") {
+    console.log("  open the pull request:");
+    console.log(`    ${pr.url}`);
+  } else {
+    console.log(
+      `  open a pull request from ${push.branch} on the data repo host`,
+    );
+  }
+  console.log("");
+  console.log(
+    "your project keeps the change. The lock still points at the default branch.",
+  );
+  console.log("when the pull request is done:");
+  console.log(`  merged    ${PRODUCT_NAME} update ${item}`);
+  console.log(`  rejected  ${PRODUCT_NAME} revert ${item}`);
 }
 
 /**

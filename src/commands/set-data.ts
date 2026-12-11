@@ -11,6 +11,7 @@ import { manifestPath, normalizePath, projectRoot } from "../paths";
 import { verifyDataLockEntries } from "../lock-verify";
 import { verifyDataRepoUpstream } from "../upstream-check";
 import { PreconditionError } from "../errors";
+import { BIND_DEPRECATION } from "../deprecations";
 
 interface SetDataOptions {
   json?: boolean;
@@ -22,6 +23,7 @@ export function buildSetData(name: string): Command {
     .argument("<path>")
     .option("--json", "output JSON")
     .action(async (path: string, opts: SetDataOptions) => {
+      console.error(BIND_DEPRECATION);
       if (isRemoteDataUrl(path)) {
         throw new PreconditionError(
           "set-data expects a local data repo path, not a remote data repo URL.\n\n" +
