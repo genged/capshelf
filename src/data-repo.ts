@@ -185,8 +185,7 @@ async function cloneOwned(
         fact +
         `upstream (per ${METADATA_DIR}/${MANIFEST_FILE}): ${upstream}\n\n` +
         `capshelf could not clone it:\n  ${detail.split("\n").join("\n  ")}\n\n` +
-        "  check the network and your Git access to the upstream, then retry:\n" +
-        `       ${PRODUCT_NAME} apply`,
+        `  retry with: ${PRODUCT_NAME} apply`,
     );
   }
 }

@@ -24,7 +24,8 @@ export function buildSyncData(name: string): Command {
     )
     .option("--json", "output JSON")
     .action(async (opts: SyncDataOptions, cmd: Command) => {
-      console.error(SYNC_DEPRECATION);
+      // A JSON caller parses the streams, so the warning is for people only.
+      if (!opts.json) console.error(SYNC_DEPRECATION);
       const project = projectRoot();
       const manifest = await loadManifest(project);
       const override = globalOpts(cmd).data;

@@ -114,6 +114,8 @@ export interface ClonePathLabels {
   subject: string;
   repair: string;
   partialClone: string;
+  /** What to do when `git clone` itself fails. */
+  cloneFailure: string;
 }
 
 const DATA_REPO_CLONE_LABELS: ClonePathLabels = {
@@ -121,6 +123,9 @@ const DATA_REPO_CLONE_LABELS: ClonePathLabels = {
   repair: `use an explicit local path with:\n  ${PRODUCT_NAME} init --data <local-path>`,
   partialClone:
     "the clone may be partial or corrupted; remove it and retry, or",
+  cloneFailure:
+    "fix the URL, authenticate with Git, or clone manually and run:\n" +
+    `  ${PRODUCT_NAME} init --data <local-path>`,
 };
 
 /** Never fetches or pulls: after bootstrap the clone is user-owned state. */
@@ -130,7 +135,7 @@ export async function ensureClone(
   upstream: string,
   labels: Partial<ClonePathLabels> = {},
 ): Promise<EnsureCloneResult> {
-  const { subject, repair, partialClone } = {
+  const { subject, repair, partialClone, cloneFailure } = {
     ...DATA_REPO_CLONE_LABELS,
     ...labels,
   };
@@ -138,7 +143,10 @@ export async function ensureClone(
     await mkdir(dirname(clonePath), { recursive: true });
     const clone = await cloneRepository(dirname(clonePath), url, clonePath);
     if (clone.exitCode !== 0) {
-      throw new CliError(cloneFailedMessage(url, clone.stderr), {});
+      throw new CliError(
+        cloneFailedMessage(url, clone.stderr, cloneFailure),
+        {},
+      );
     }
     return { cloned: true };
   }
@@ -195,7 +203,11 @@ async function cloneTargetAbsent(clonePath: string): Promise<boolean> {
   }
 }
 
-function cloneFailedMessage(url: string, stderr: string): string {
+function cloneFailedMessage(
+  url: string,
+  stderr: string,
+  advice: string,
+): string {
   const reported = stderr.length > 0 ? stderr : "(no output)";
   const indented = reported
     .split("\n")
@@ -206,8 +218,7 @@ function cloneFailedMessage(url: string, stderr: string): string {
     `  ${url}\n\n` +
     "git reported:\n" +
     `${indented}\n\n` +
-    "fix the URL, authenticate with Git, or clone manually and run:\n" +
-    `  ${PRODUCT_NAME} init --data <local-path>`
+    advice
   );
 }
 

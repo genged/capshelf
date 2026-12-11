@@ -518,7 +518,7 @@ async function initUpstream(
     );
   }
   if (opts.upstream === false) {
-    console.error(NO_UPSTREAM_DEPRECATION);
+    if (opts.json !== true) console.error(NO_UPSTREAM_DEPRECATION);
     return null;
   }
   // A cloned URL is the upstream, also a file:// URL of a repo on this

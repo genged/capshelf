@@ -117,7 +117,10 @@ test(
       });
       const refused = await world.capshelf(clone, ["apply", "--json"]);
       expectExit(refused, 6);
-      expectRecovery(refused, "capshelf set-data <path>");
+      // With no usable binding, capshelf clones the upstream itself; this
+      // upstream does not resolve, so the clone fails and names its error.
+      expectRecovery(refused, "capshelf could not clone it");
+      expectRecovery(refused, "retry with: capshelf apply");
       expectSameState(
         beforeRefusal,
         await captureOwnedState(world, {

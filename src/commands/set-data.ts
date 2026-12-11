@@ -23,7 +23,8 @@ export function buildSetData(name: string): Command {
     .argument("<path>")
     .option("--json", "output JSON")
     .action(async (path: string, opts: SetDataOptions) => {
-      console.error(BIND_DEPRECATION);
+      // A JSON caller parses the streams, so the warning is for people only.
+      if (!opts.json) console.error(BIND_DEPRECATION);
       if (isRemoteDataUrl(path)) {
         throw new PreconditionError(
           "set-data expects a local data repo path, not a remote data repo URL.\n\n" +

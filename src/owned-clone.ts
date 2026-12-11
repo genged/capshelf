@@ -51,7 +51,12 @@ export function isOwnedClone(
 /** Clones the upstream into the derived path when no clone is there. */
 export async function ensureOwnedClone(upstream: string): Promise<string> {
   const path = ownedClonePath(upstream);
-  await ensureClone(upstream, path, upstream);
+  await ensureClone(upstream, path, upstream, {
+    subject: "capshelf data repo clone",
+    repair: `move it away, and capshelf clones the upstream again:\n  mv ${path} ${path}.old`,
+    cloneFailure:
+      "check the network and your Git access to the upstream, then retry",
+  });
   return path;
 }
 
