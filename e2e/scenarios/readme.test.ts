@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmod, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { CommandResult } from "../support/command";
 import { expectExit } from "../support/assertions";
 import { declareEvidence } from "../support/report";
@@ -332,19 +333,33 @@ description: Review a change for security defects such as SQL injection.
 Check every query that the change touches.
 `;
 
+const REMOTE = "home/remotes/agent-config.git";
+
 /**
- * The state the loop transcript starts from: "my-app already has
- * security-review", and other-app uses the same data repo.
+ * The state the edit block starts from: my-app has security-review, and
+ * other-app uses the same data repo. The data repo is a URL, as the README
+ * says, and pr mode is the default of a hosted data repo.
  */
 async function twoProjectsOneSkill(world: World): Promise<void> {
-  const data = await world.git.createDataRepo({
-    name: "home/agent-config",
-    origin: "https://example.invalid/agent-config.git",
+  const remote = await world.git.createBareRemote(REMOTE);
+  const seed = await world.git.createDataRepo({
+    name: "seed",
+    origin: remote.url,
     skills: { "security-review": SECURITY_REVIEW },
   });
+  expectExit(await world.git.run(seed, ["push", "-q", "origin", "main"]), 0);
   for (const name of ["my-app", "other-app"]) {
     const project = await world.git.createProject(`home/code/${name}`);
-    expectExit(await world.capshelf(project, ["init", "--data", data]), 0);
+    expectExit(
+      await world.capshelf(project, [
+        "init",
+        "--data",
+        remote.url,
+        "--mode",
+        "pr",
+      ]),
+      0,
+    );
   }
   expectExit(
     await world.capshelf(world.path("home", "code", "my-app"), [
@@ -355,55 +370,44 @@ async function twoProjectsOneSkill(world: World): Promise<void> {
   );
 }
 
-function mergeTarget(world: World): string {
-  return world.path(
-    "home",
-    "code",
-    "my-app",
-    ".agents",
-    "skills",
-    "security-review",
-    "SKILL.md",
-  );
-}
+const HELLO = `---
+name: hello
+description: Say hello to the user.
+---
 
-const PUSH_QUESTION_MODELED =
-  "the question before a push is answered with --yes, because the session has no terminal";
-const HOSTED_REMOTE_MODELED =
-  "the GitHub repository is a local bare repository with one commit, so the session never contacts GitHub";
+Greet the user by name.
+`;
 
 const PICKER_MODELED =
   "the `capshelf share` picker selection is replaced by naming the item; e2e/environments/pty-picker.test.ts covers the picker";
+const ADD_PICKER_MODELED =
+  "the `capshelf add` picker query is replaced by naming the item; e2e/environments/pty-picker.test.ts covers the picker";
+const PUSH_MODELED =
+  "the question before a push is answered with --yes, because the session has no terminal; the Git host is a local bare repository, so no pull request opens";
 const EDITOR_MODELED =
   "the reader's edit in $EDITOR is a script that appends one line";
 
 const LOOP_EDIT =
   '$EDITOR "$(capshelf get-path security-review)/SKILL.md"\ncapshelf status security-review --diff';
 
+const PROMOTE_LINE =
+  'capshelf promote security-review -m "tighten security review checklist"';
+
 const SCENARIOS: readonly Scenario[] = [
-  {
-    name: "loop transcript",
-    property:
-      "the add, edit, promote, and update-available transcript prints what the README records",
-    setup: twoProjectsOneSkill,
-    steps: [
-      { match: "# my-app already has security-review.", shortened: true },
-      { match: 'capshelf search "sql injection"' },
-    ],
-    modeledSteps: [EDITOR_MODELED],
-  },
   {
     name: "two-minute trial",
     property:
-      "the trial runs in order on a project with no capshelf, and its status prints what the README records",
+      "the trial runs in order on a project that has one skill and no capshelf, and puts that skill on the shelf",
+    // The README prose requires a project with at least one skill.
     setup: async (world) => {
-      await world.git.createProject("home/code/my-app");
+      const project = await world.git.createProject("home/code/my-app");
+      await world.git.writeFiles(project, {
+        ".agents/skills/hello/SKILL.md": HELLO,
+      });
     },
     steps: [
-      { match: "capshelf ls --user" },
-      { match: "mkdir -p .agents/skills/hello\nprintf" },
       {
-        match: "capshelf init --new local\ncapshelf share",
+        match: "capshelf init --new local",
         replace: [
           [
             "capshelf share       # mark the skills this project already has, then press enter",
@@ -411,64 +415,20 @@ const SCENARIOS: readonly Scenario[] = [
           ],
         ],
       },
-      // The Pi estimate counts the absolute path of each skill, so its line
-      // depends on HOME. The README leaves it out and says so.
-      { match: "$ capshelf status\n", shortened: true },
     ],
-    modeledSteps: [PICKER_MODELED, PUSH_QUESTION_MODELED],
-  },
-  {
-    name: "install and set up",
-    property:
-      "step 3 of the setup runs in order against a data repo URL, and each share pushes to it",
-    setup: async (world) => {
-      const project = await world.git.createProject("home/code/my-app");
-      await world.git.writeFiles(project, {
-        ".agents/skills/security-review/SKILL.md": SECURITY_REVIEW,
-      });
-      const remote = await world.git.createBareRemote(
-        "home/remotes/agent-config.git",
+    verify: async (world) => {
+      // The remote that `init` recorded, not capshelf's clone of it.
+      const manifest = await readFile(
+        world.path("home", "code", "my-app", ".capshelf", "capshelf.json"),
+        "utf-8",
       );
-      const seed = await world.git.createDataRepo({
-        name: "seed-agent-config",
-        origin: remote.url,
-      });
-      expectExit(
-        await world.git.run(seed, ["push", "-q", "origin", "main"]),
-        0,
+      const url = /"dataRepoUpstream": "(file:[^"]+)"/.exec(manifest)?.[1];
+      if (url === undefined) throw new Error("init recorded no file:// URL");
+      expect(await world.git.lsTree(fileURLToPath(url))).toContain(
+        "skills/hello/SKILL.md",
       );
     },
-    steps: [
-      {
-        match:
-          "capshelf init --data https://github.com/YOUR_ACCOUNT/agent-config",
-        replace: [
-          [
-            "capshelf init --data https://github.com/YOUR_ACCOUNT/agent-config",
-            "capshelf init --data file://$HOME/remotes/agent-config.git",
-          ],
-        ],
-      },
-      {
-        match: "capshelf share skills/security-review --to project",
-        replace: [
-          [
-            "capshelf share skills/security-review --to project \\",
-            "capshelf share skills/security-review --yes --to project \\",
-          ],
-        ],
-      },
-      {
-        match: "cat > .agents/skills/hello/SKILL.md <<'EOF'",
-        replace: [
-          [
-            'capshelf share skills/hello --to project -m "add hello skill"',
-            'capshelf share skills/hello --yes --to project -m "add hello skill"',
-          ],
-        ],
-      },
-    ],
-    modeledSteps: [HOSTED_REMOTE_MODELED, PUSH_QUESTION_MODELED],
+    modeledSteps: [PICKER_MODELED, PUSH_MODELED],
   },
   ...[0, 1, 2].map(
     (alternative): Scenario => ({
@@ -477,39 +437,60 @@ const SCENARIOS: readonly Scenario[] = [
         "an edit shows as drift, and each documented way to resolve it runs without error",
       setup: twoProjectsOneSkill,
       cwd: "code/my-app",
-      steps: [{ match: LOOP_EDIT, alternative }],
-      modeledSteps: [EDITOR_MODELED],
+      steps: [
+        {
+          match: LOOP_EDIT,
+          alternative,
+          ...(alternative === 0 && {
+            replace: [[PROMOTE_LINE, `${PROMOTE_LINE} --yes`]] as const,
+          }),
+        },
+      ],
+      verify: async (world) => {
+        const branches = await world.git.refs(world.path(REMOTE));
+        expect(
+          branches.some((ref) =>
+            ref.includes("refs/heads/propose/skills-security-review"),
+          ),
+        ).toBe(alternative === 0);
+      },
+      modeledSteps: [EDITOR_MODELED, PUSH_MODELED],
     }),
   ),
   {
-    name: "merge an edit with a newer shelf version",
+    name: "find skills",
     property:
-      "update --merge keeps the local edit and takes the newer version, then the installed diff view runs",
-    setup: async (world) => {
-      await twoProjectsOneSkill(world);
-      const installed = mergeTarget(world);
-      await writeFile(
-        installed,
-        `${await readFile(installed, "utf-8")}- local rule\n`,
-      );
-      await world.git.writeAndCommit(
-        world.path("home", "agent-config"),
-        {
-          "skills/security-review/SKILL.md": SECURITY_REVIEW.replace(
-            "such as SQL injection",
-            "such as SQL injection and path traversal",
-          ),
-        },
-        "widen security-review",
-      );
-    },
-    cwd: "code/my-app",
-    steps: [{ match: "capshelf update security-review --merge" }],
+      "add, search, ls --tag, and validate run in order in a project that does not have the skill yet",
+    setup: twoProjectsOneSkill,
+    cwd: "code/other-app",
+    steps: [
+      {
+        match: 'capshelf search "sql injection"',
+        replace: [
+          [
+            'capshelf add                      # open the picker: type "secrev" to find security-review',
+            "capshelf add security-review",
+          ],
+        ],
+      },
+    ],
     verify: async (world) => {
-      const merged = await readFile(mergeTarget(world), "utf-8");
-      expect(merged).toContain("such as SQL injection and path traversal");
-      expect(merged).toContain("- local rule\n");
+      expect(
+        await readFile(
+          world.path(
+            "home",
+            "code",
+            "other-app",
+            ".agents",
+            "skills",
+            "security-review",
+            "SKILL.md",
+          ),
+          "utf-8",
+        ),
+      ).toBe(SECURITY_REVIEW);
     },
+    modeledSteps: [ADD_PICKER_MODELED],
   },
 ];
 
@@ -519,21 +500,12 @@ const SKIPPED = {
     "installs through Homebrew and the network",
   "raw.githubusercontent.com/genged/capshelf/main/scripts/install.sh":
     "downloads a release over the network",
-  "make install     # builds dist/capshelf":
-    "builds and installs this repository; the e2e lane builds the same binary",
-  "capshelf self-update --check": "asks Homebrew over the network",
+  "invoked 12 times since 2026-10-29":
+    "an example report: its counts need Claude Code transcripts, a user skill, and plugin MCP servers; tests/cli-skill-invocations.test.ts and tests/context-cost.test.ts cover each line format",
   "# Alice, in ~/code/billing: push a branch and open a pull request":
-    "pushes to a hosted data repo and opens a pull request with gh; tests/owned-clone-flow.test.ts covers the loop with a local bare remote",
-  "capshelf share skills/my-notes":
-    "its lines run in two projects, and the block names the second one only in a comment",
+    "needs a merge on a Git host; tests/owned-clone-flow.test.ts covers the loop with a local bare remote",
   "capshelf add https://github.com/acme/pdf-skills --list":
     "clones a GitHub repository; remote-skill.test.ts covers this with a local bare remote",
-  "capshelf add https://github.com/acme/agent-plugins":
-    "clones a GitHub repository; remote-plugin-skill.test.ts covers this with a local bare remote",
-  "capshelf init --data <data-repo-url>":
-    "needs the URL of a team data repo; the setup scenario runs init --data on a local one",
-  "bun run src/cli.ts <verb> [args]   # run from source":
-    "the repository's own toolchain; make check runs it",
 } satisfies Readonly<Record<string, string>>;
 
 /** Every README block that a scenario or the skip list refers to. */

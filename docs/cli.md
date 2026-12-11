@@ -30,8 +30,8 @@ Homebrew requires trust for formulae from third-party taps. The trust command
 runs once per machine. Without that entry, `brew upgrade` skips Capshelf and
 says nothing about it.
 
-The release-script and source install paths are in the
-[README](../README.md) Quickstart. Dev loop:
+The install script, the source install, and `self-update` are in
+[Getting started](getting-started.md). Dev loop:
 `bun run src/cli.ts <verb> [args]` runs the CLI from source, no build.
 
 ## Concepts

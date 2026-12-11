@@ -117,6 +117,23 @@ Forks are not supported. A contributor without push access cannot propose
 through capshelf. They can ask for push access, or send the change another
 way.
 
+## Keep a skill for yourself in a team project
+
+Skills, plugins, and Pi extensions can use local scope. A local item is on
+your shelf, but the project's committed lock does not list it. Capshelf adds
+its paths to `.git/info/exclude`. A teammate who clones the project does not
+install it.
+
+Local scope is not private. The item is committed to the data repo, so anyone
+who can read that repo can read the item. Keep private content on a personal
+shelf.
+
+```bash
+capshelf share skills/my-notes -m "my review notes"   # no --to project: local scope
+capshelf add skills/my-notes --local                  # in another project
+capshelf move skills/my-notes --to project            # later, give it to the team
+```
+
 ## CI drift gate
 
 Teams paste this into a project repo to gate PRs on capshelf state:
