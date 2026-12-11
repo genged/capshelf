@@ -2753,7 +2753,8 @@ refused with a pointer to `capshelf apply`.
 A browser URL carries the ref and the subpath already:
 `https://github.com/acme/pdf-skills/tree/main/skills/pdf`. A branch name that
 holds a slash is settled against the clone, so `tree/feature/login/skills/pdf`
-installs from `feature/login` when that branch exists.
+installs from `feature/login` when that branch exists. Capshelf ignores a query
+or a fragment in an http(s) URL, such as `?tab=readme-ov-file`.
 
 #### What the project records
 
