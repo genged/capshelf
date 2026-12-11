@@ -1,5 +1,9 @@
 import type { Command } from "commander";
-import { proposalFor, removeFinishedProposal } from "../proposal-state";
+import {
+  outputEditsProposed,
+  proposalFor,
+  removeFinishedProposal,
+} from "../proposal-state";
 import { isOwnedClone, syncOwnedClone } from "../owned-clone";
 import { GitReadMemo } from "../git-read-memo";
 import { loadProjectContext, resolveProjectDataRepo } from "../command-context";
@@ -2186,7 +2190,22 @@ async function planUpdatePreflight(
           memo: ctx.memo,
         });
         snapshotParts.push(...planned.snapshotParts);
-        if (
+        const proposed =
+          planned.changes.length > 0 &&
+          entryIdentity(selectedEntry) !== entryIdentity(currentEntry) &&
+          (
+            await proposalFor({
+              project: ctx.project,
+              dataRepo: ctx.dataRepo,
+              manifest: ctx.manifest,
+              kind: parsed.kind,
+              name: parsed.name,
+              scope: target.scope,
+            })
+          )?.matchesLocal === true;
+        if (proposed) {
+          snapshotParts.push(`proposed:${target.scope}:${target.key}`);
+        } else if (
           ctx.discardLocal !== true &&
           planned.changes.length > 0 &&
           planned.currentUnresolved !== true
@@ -2289,6 +2308,21 @@ async function planUpdatePreflight(
         fragmentDestruction.changes.length === 0
       ) {
         changes.push(...fragmentDestruction.changes);
+        continue;
+      }
+      // Edits that this machine proposed, and that the default branch now
+      // replaces, are not lost: they are on the proposal branches.
+      if (
+        ctx.dataRepo !== undefined &&
+        (await outputEditsProposed({
+          project: ctx.project,
+          dataRepo: ctx.dataRepo,
+          manifest: ctx.manifest,
+          lock: projectLock,
+          target: plan.target,
+        }))
+      ) {
+        snapshotParts.push(`proposed-output:${plan.target}`);
         continue;
       }
       // Items share this output file, so one edit holds all of them.

@@ -105,6 +105,13 @@ export interface StatusRow {
    * project's local change.
    */
   proposedOn?: string;
+  /**
+   * Values of a fragment that the project changed in the generated output.
+   * `promote` sends the ones this fragment alone owns.
+   */
+  fragmentEdits?: string[];
+  /** Changed values that several fragments give, so `promote` refuses. */
+  fragmentAmbiguousEdits?: string[];
   local?: true;
   localReason?: string;
   cliVersion?: string;

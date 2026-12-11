@@ -151,6 +151,9 @@ export function actionsForRow(
       break;
     case "missing_output":
     case "output_drift":
+      if ((row.fragmentEdits?.length ?? 0) > 0) {
+        add(verb("promote"), "Publish the values this project changed.");
+      }
       add(verb("apply"), "Rewrite the generated output from the pin.");
       break;
     case "missing_source_commit":

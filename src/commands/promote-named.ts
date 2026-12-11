@@ -117,6 +117,10 @@ import { unwatchedPathsForItem } from "../promote-catalog";
 import { globalOpts } from "../global-options";
 import { isOwnedClone } from "../owned-clone";
 import { promoteThroughOwnedClone } from "./promote-owned";
+import {
+  ambiguousEditError,
+  fragmentProjectEdits,
+} from "../fragment-project-edits";
 
 export interface PromoteOptions {
   message?: string;
@@ -125,6 +129,8 @@ export interface PromoteOptions {
   staleOk?: boolean;
   /** Consent to push from the capshelf-owned clone without a question. */
   yes?: boolean;
+  /** Dotted output paths whose project-only values join the fragment. */
+  pick?: string[];
   suppressGuidance?: boolean;
   /**
    * Not a CLI flag: pins the catalog's repo so `capshelf data bind` in another
@@ -341,7 +347,21 @@ async function promoteProjectTracked(
 
   const parsed = parseLockKey(key);
   await assertGitWatchesItem(dataRepo, parsed.kind, parsed.name);
+  if (opts.pick !== undefined && !isFragmentKind(parsed.kind)) {
+    throw new PreconditionError(
+      "--pick is only valid for fragment items (settings, mcp, codex-config)",
+    );
+  }
   if (isFragmentKind(parsed.kind)) {
+    await writeProjectFragmentEdits({
+      project,
+      dataRepo,
+      manifest,
+      lock: projectLock,
+      kind: parsed.kind,
+      name: parsed.name,
+      ...(opts.pick !== undefined && { picks: opts.pick }),
+    });
     const result = await promoteFragmentSource(
       project,
       dataRepo,
@@ -379,6 +399,34 @@ async function promoteProjectTracked(
   );
   addToManifest(manifest, parsed.kind, parsed.name);
   return result;
+}
+
+/**
+ * A fragment is edited in the project's output file. When its source in the
+ * data repo holds no edit of its own, the new source comes from the project:
+ * the values that this fragment alone gives, as the project file now has
+ * them. A value that several fragments give stops the promote.
+ */
+async function writeProjectFragmentEdits(input: {
+  project: string;
+  dataRepo: string;
+  manifest: Manifest;
+  lock: WritableLock;
+  kind: FragmentItemKind;
+  name: string;
+  picks?: string[];
+}): Promise<void> {
+  const { dataRepo, kind, name } = input;
+  for (const relPath of allCanonicalFragmentRelPaths(kind, name)) {
+    if ((await statusPorcelain(dataRepo, relPath)).trim().length > 0) return;
+  }
+  const { edits, ambiguous } = await fragmentProjectEdits(input);
+  if (ambiguous.length > 0) throw ambiguousEditError(kind, name, ambiguous);
+  for (const edit of edits) {
+    const path = join(dataRepo, ...edit.source.relPath.split("/"));
+    await ensureDir(dirname(path), dataRepoScope(dataRepo));
+    await atomicWriteFile(path, edit.text, dataRepoScope(dataRepo));
+  }
 }
 
 export async function promoteSubagent(

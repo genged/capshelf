@@ -1,4 +1,7 @@
-import { proposalFor } from "./proposal-state";
+import { fragmentProposalMatches, proposalFor } from "./proposal-state";
+import { fragmentProjectEdits } from "./fragment-project-edits";
+import { describeChange } from "./fragment-attribution";
+import { isFragmentKind } from "./fragments";
 import { GitReadMemo } from "./git-read-memo";
 /**
  * The command and the web UI share this function so a dashboard row is always
@@ -612,6 +615,41 @@ export async function buildStatusReport(
   }
 
   for (const row of rows) {
+    if (
+      dataRepo &&
+      row.source === "data" &&
+      row.state === "output_drift" &&
+      isFragmentKind(row.kind)
+    ) {
+      try {
+        const { edits, ambiguous } = await fragmentProjectEdits({
+          project,
+          dataRepo,
+          manifest: input.manifest,
+          lock: row.scope === "local" ? localLock : projectLock,
+          kind: row.kind,
+          name: row.name,
+        });
+        const described = edits.flatMap((edit) =>
+          edit.changes.map(describeChange),
+        );
+        if (described.length > 0) row.fragmentEdits = described;
+        const proposal = await fragmentProposalMatches({
+          project,
+          dataRepo,
+          manifest: input.manifest,
+          lock: row.scope === "local" ? localLock : projectLock,
+          kind: row.kind,
+          name: row.name,
+        });
+        if (proposal?.matches === true) row.proposedOn = proposal.branch;
+        if (ambiguous.length > 0) {
+          row.fragmentAmbiguousEdits = ambiguous.map(describeChange);
+        }
+      } catch {
+        // The row keeps its plain drift state; `promote` reports the reason.
+      }
+    }
     if (
       row.source !== "data" ||
       (row.state !== "drifted_local" && row.state !== "drifted_and_update")
