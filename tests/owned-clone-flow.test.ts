@@ -21,7 +21,7 @@ interface Machine {
 /** One user on one machine: own HOME, XDG folders, and Git identity. */
 async function machine(): Promise<Machine> {
   const home = await tempDir("capshelf-owned-home-");
-  const env: Record<string, string | undefined> = {
+  const env = {
     ...process.env,
     HOME: home,
     XDG_DATA_HOME: join(home, "data"),

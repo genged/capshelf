@@ -16,6 +16,9 @@ import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveDataRepoSource } from "../data-repo";
+import { isConfigObject } from "../config-values";
+import type { ConfigValue } from "../config-values";
+import { parseJsonc } from "../json-fragments";
 import { headSha, originRemoteUrl } from "../git";
 import { globalOpts } from "../global-options";
 import {
@@ -178,19 +181,14 @@ function printShareJson(
   outcome: PublishOutcome<null>,
   proposed: boolean,
 ): void {
-  let document: unknown;
+  let document: ConfigValue;
   try {
-    document = JSON.parse(held);
+    document = parseJsonc(held);
   } catch {
     if (held.length > 0) console.log(held);
     return;
   }
-  const base =
-    document !== null &&
-    typeof document === "object" &&
-    !Array.isArray(document)
-      ? document
-      : { result: document };
+  const base = isConfigObject(document) ? document : { result: document };
   console.log(
     JSON.stringify(
       {

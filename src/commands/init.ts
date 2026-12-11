@@ -1,6 +1,11 @@
 import type { Command } from "commander";
 import { existsSync } from "node:fs";
-import { DEFAULT_INSTALL_MODE, homeRelative, initProjectRoot } from "../paths";
+import {
+  DEFAULT_INSTALL_MODE,
+  homeRelative,
+  initProjectRoot,
+  normalizePath,
+} from "../paths";
 import { resolveDataRepo, resolveDataRepoSource } from "../data-repo";
 import type { InstallMode } from "../paths";
 import { ensureClone, resolveDataInput } from "../data-bootstrap";
@@ -49,7 +54,6 @@ import {
   seedEmptyClone,
 } from "../data-create";
 import { askQuestion, confirmationContext } from "../destructive-change";
-import { normalizePath } from "../paths";
 import { isPromoteMode, setPromoteMode } from "../user-config";
 import { manifestUpstream } from "../owned-clone";
 import type { PromoteMode } from "../user-config";

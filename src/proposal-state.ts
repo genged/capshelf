@@ -11,8 +11,11 @@ import { fragmentProjectEdits } from "./fragment-project-edits";
 import { fragmentValuesForTarget, parseFragmentSourceText } from "./fragments";
 import type { FragmentTarget } from "./fragments";
 import type { Lock } from "./lock";
-import { installedSnapshot, namedFilesAtCommit } from "./item-snapshot";
-import { namedFilesFromInstalledSnapshot } from "./item-snapshot";
+import {
+  installedSnapshot,
+  namedFilesAtCommit,
+  namedFilesFromInstalledSnapshot,
+} from "./item-snapshot";
 import { isCopyDirectoryItemKind, itemRepoRelPath } from "./master";
 import type { FragmentItemKind, ItemKind } from "./master";
 import type { Manifest } from "./manifest";

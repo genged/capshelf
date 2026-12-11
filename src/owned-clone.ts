@@ -11,6 +11,7 @@ import { link, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultClonePath, ensureClone } from "./data-bootstrap";
 import { PreconditionError } from "./errors";
+import { isErrno } from "./errno";
 import { commitExists, normalizeRemoteUrl } from "./git";
 import type { Manifest } from "./manifest";
 import { normalizePath } from "./paths";
@@ -83,7 +84,7 @@ function processAlive(pid: number): boolean {
     return true;
   } catch (error) {
     // EPERM means the process exists but belongs to another user.
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return isErrno(error, "EPERM");
   }
 }
 
@@ -99,7 +100,7 @@ async function tryAcquire(path: string): Promise<boolean> {
     await link(draft, path);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!isErrno(error, "EEXIST")) throw error;
     const holder = Number.parseInt(
       (await readFile(path, "utf-8").catch(() => "")).trim(),
       10,

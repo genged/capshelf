@@ -25,10 +25,18 @@ export const PROPOSAL_PREFIX = "propose/";
 const NO_PROMPT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 
 /** Characters that a ref name cannot hold become `-`. */
+function refSafeCharacter(character: string): string {
+  const code = character.codePointAt(0) ?? 0;
+  // Git refuses control characters, space, DEL, and ~ ^ : ? * [ \ in refs.
+  return code <= 0x20 || code === 0x7f || "~^:?*[\\".includes(character)
+    ? "-"
+    : character;
+}
+
 export function proposalBranchFor(label: string): string {
-  const safe = label
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: ref rules
-    .replace(/[\u0000-\u0020\u007f~^:?*[\\]+/g, "-")
+  const safe = [...label]
+    .map(refSafeCharacter)
+    .join("")
     .replace(/\.\.+/g, "-")
     .replace(/@\{/g, "-")
     .replace(/\.lock(\/|$)/g, "-lock$1")

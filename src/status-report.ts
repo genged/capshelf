@@ -1,7 +1,6 @@
 import { fragmentProposalMatches, proposalFor } from "./proposal-state";
 import { fragmentProjectEdits } from "./fragment-project-edits";
 import { describeChange } from "./fragment-attribution";
-import { isFragmentKind } from "./fragments";
 import { GitReadMemo } from "./git-read-memo";
 /**
  * The command and the web UI share this function so a dashboard row is always
@@ -66,6 +65,7 @@ import {
   type FragmentContributionState,
   type FragmentOutputPlan,
   type FragmentTarget,
+  isFragmentKind,
 } from "./fragments";
 import {
   deriveNeedsState,

@@ -9,7 +9,7 @@ const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
 async function machine() {
   const home = await tempDir("capshelf-owned-set-home-");
-  const env: Record<string, string | undefined> = {
+  const env = {
     ...process.env,
     HOME: home,
     XDG_DATA_HOME: join(home, "data"),
