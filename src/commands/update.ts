@@ -1,4 +1,10 @@
 import type { Command } from "commander";
+import {
+  outputEditsProposed,
+  proposalFor,
+  removeFinishedProposal,
+} from "../proposal-state";
+import { isOwnedClone, syncOwnedClone } from "../owned-clone";
 import { GitReadMemo } from "../git-read-memo";
 import { loadProjectContext, resolveProjectDataRepo } from "../command-context";
 import {
@@ -388,7 +394,9 @@ export function registerUpdate(program: Command): void {
           return entry.source === "data" && entry.local !== true;
         });
         const dataRepo = needsDataRepo
-          ? await resolveProjectDataRepo(project, manifest, cmd)
+          ? await resolveProjectDataRepo(project, manifest, cmd, {
+              clone: opts.offline !== true && opts.dryRun !== true,
+            })
           : undefined;
         if (dataRepo) {
           await assertRepoClean(dataRepo);
@@ -400,6 +408,8 @@ export function registerUpdate(program: Command): void {
                 project,
                 dataRepo,
                 globalOpts(cmd).data !== undefined,
+                globalOpts(cmd).data === undefined &&
+                  isOwnedClone(manifest, dataRepo),
               )
             : null;
 
@@ -748,6 +758,9 @@ export function registerUpdate(program: Command): void {
           discardLocal: opts.discardLocal === true,
         });
         results.push(...remoteOutcome.results);
+        if (dataRepo !== undefined) {
+          await removeFinishedProposals(dataRepo, manifest, results);
+        }
 
         printUpdateOutput({
           project,
@@ -778,6 +791,34 @@ export function registerUpdate(program: Command): void {
     );
 }
 
+/**
+ * Deletes the local proposal branch of each item whose proposal the remote
+ * finished: merged, or deleted after a review.
+ */
+async function removeFinishedProposals(
+  dataRepo: string,
+  manifest: Manifest,
+  results: readonly UpdateResult[],
+): Promise<void> {
+  for (const result of results) {
+    if (result.action === "error" || result.action === "held") continue;
+    // Fragment output rows carry an output name, not a lock key.
+    let parsed: ReturnType<typeof parseLockKey>;
+    try {
+      parsed = parseLockKey(result.key);
+    } catch {
+      continue;
+    }
+    if (parsed.source !== "data") continue;
+    await removeFinishedProposal({
+      dataRepo,
+      manifest,
+      kind: parsed.kind,
+      name: parsed.name,
+    });
+  }
+}
+
 interface UpdateDataSync {
   state: SyncState;
   before: string | null;
@@ -789,6 +830,7 @@ async function syncBeforeUpdate(
   project: string,
   dataRepo: string,
   chosenOnCommandLine: boolean,
+  ownedClone?: boolean,
 ): Promise<UpdateDataSync | null> {
   const refusal = chosenOnCommandLine
     ? null
@@ -800,9 +842,12 @@ async function syncBeforeUpdate(
     return null;
   }
   try {
-    const report = await syncData(dataRepo, {
-      fetchTimeoutMs: UPDATE_FETCH_TIMEOUT_MS,
-    });
+    const owned = ownedClone === true;
+    const report = owned
+      ? await syncOwnedClone(dataRepo)
+      : await syncData(dataRepo, {
+          fetchTimeoutMs: UPDATE_FETCH_TIMEOUT_MS,
+        });
     const warning = syncWarning(report);
     if (warning !== null) console.error(`⚠ ${warning}`);
     return { state: report.state, before: report.before, after: report.after };
@@ -2100,7 +2145,26 @@ async function planUpdatePreflight(
           memo: ctx.memo,
         });
         snapshotParts.push(...planned.snapshotParts);
-        if (
+        // An edit that this machine proposed lives on the proposal branch.
+        // When the default branch moves, the edit was merged, changed in
+        // review, or replaced, so the new version replaces it without a
+        // question.
+        const proposed =
+          planned.changes.length > 0 &&
+          entryIdentity(selectedEntry) !== entryIdentity(currentEntry) &&
+          (
+            await proposalFor({
+              project: ctx.project,
+              dataRepo: ctx.dataRepo,
+              manifest: ctx.manifest,
+              kind: parsed.kind,
+              name: parsed.name,
+              scope: target.scope,
+            })
+          )?.matchesLocal === true;
+        if (proposed) {
+          snapshotParts.push(`proposed:${target.scope}:${target.key}`);
+        } else if (
           ctx.discardLocal !== true &&
           planned.changes.length > 0 &&
           planned.currentUnresolved !== true
@@ -2128,7 +2192,22 @@ async function planUpdatePreflight(
           memo: ctx.memo,
         });
         snapshotParts.push(...planned.snapshotParts);
-        if (
+        const proposed =
+          planned.changes.length > 0 &&
+          entryIdentity(selectedEntry) !== entryIdentity(currentEntry) &&
+          (
+            await proposalFor({
+              project: ctx.project,
+              dataRepo: ctx.dataRepo,
+              manifest: ctx.manifest,
+              kind: parsed.kind,
+              name: parsed.name,
+              scope: target.scope,
+            })
+          )?.matchesLocal === true;
+        if (proposed) {
+          snapshotParts.push(`proposed:${target.scope}:${target.key}`);
+        } else if (
           ctx.discardLocal !== true &&
           planned.changes.length > 0 &&
           planned.currentUnresolved !== true
@@ -2231,6 +2310,29 @@ async function planUpdatePreflight(
         fragmentDestruction.changes.length === 0
       ) {
         changes.push(...fragmentDestruction.changes);
+        continue;
+      }
+      // Edits that this machine proposed, and that the default branch now
+      // replaces, are not lost: they are on the proposal branches. While no
+      // owner's pin moves, the pull request is still open, so the edit stays.
+      const ownerMoved = (fragmentOwners.get(plan.target) ?? []).some(
+        (owner) =>
+          owner.outcome.fragment?.entry !== undefined &&
+          entryIdentity(owner.outcome.fragment.entry) !==
+            entryIdentity(owner.entry),
+      );
+      if (
+        ownerMoved &&
+        ctx.dataRepo !== undefined &&
+        (await outputEditsProposed({
+          project: ctx.project,
+          dataRepo: ctx.dataRepo,
+          manifest: ctx.manifest,
+          lock: projectLock,
+          target: plan.target,
+        }))
+      ) {
+        snapshotParts.push(`proposed-output:${plan.target}`);
         continue;
       }
       // Items share this output file, so one edit holds all of them.

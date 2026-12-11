@@ -45,7 +45,7 @@ exits 0, so it is safe to run when unsure.
 An entry whose source commit is unreachable, or whose committed content is
 missing or filter-refused, blocks the run. Every blocker is reported in one
 pass, the command exits 3, and no lock or installed file changes. Prefer the
-non-destructive fix: restore the commit (`capshelf data sync`, or push the
+non-destructive fix: restore the commit (`capshelf update` fetches, or push the
 clone that holds it), then retry. The repair flags are the user's decision, not
 yours:
 

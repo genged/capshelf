@@ -18,7 +18,7 @@ Capshelf keeps your coding-agent config in one Git repo that you own. Each
 project pins the version it uses. An edit in one project changes no other
 project until that project runs `capshelf update`.
 
-**No account. No hosted service. Capshelf never pushes.**
+**No account. No hosted service. Capshelf asks before every push.**
 
 ```bash
 brew trust --formula genged/tap/capshelf
@@ -42,7 +42,7 @@ own version:
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/diagram-many-dark.svg">
     <img src="docs/diagram-many-light.svg" width="900"
-      alt="Left: one shelf, the data repo at ~/agent-config, holds the latest version of seven example items: five skills, a subagent, and an MCP server. Right: six projects on the same computer. Each project pins only the items it uses, at its own version. Most pins are up to date. Three projects have an update available, and one project has an edit that is not promoted yet. capshelf status shows this for one project, and capshelf ui shows it for all of them." />
+      alt="Left: one shelf, the data repo, holds the latest version of seven example items: five skills, a subagent, and an MCP server. Right: six projects on the same computer. Each project pins only the items it uses, at its own version. Most pins are up to date. Three projects have an update available, and one project has an edit that is not promoted yet. capshelf status shows this for one project, and capshelf ui shows it for all of them." />
   </picture>
 </p>
 
@@ -61,7 +61,7 @@ from a picker. `my-app` edits its copy and promotes the edit to the shelf.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/diagram-flow-dark.svg">
     <img src="docs/diagram-flow-light.svg" width="900"
-      alt="The data repo is a Git history that keeps every version of the security-review skill. Step 1: you or your agent creates the skill in my-app. Step 2: my-app runs capshelf share, which puts v1 on the shelf. Step 3: later, other-app runs capshelf add and pins v1. Step 4: you or your agent edits the skill in my-app. Step 5: my-app runs capshelf promote. That puts the edit on the shelf as v2, without a push, and moves the pin of my-app to v2. Step 6: capshelf status in other-app reports update available. Step 7: capshelf update moves the pin of other-app to v2, only when other-app runs it." />
+      alt="The data repo is a Git history that keeps every version of the security-review skill. Step 1: you or your agent creates the skill in my-app. Step 2: my-app runs capshelf share, which puts v1 on the shelf. Step 3: later, other-app runs capshelf add and pins v1. Step 4: you or your agent edits the skill in my-app. Step 5: my-app runs capshelf promote. That puts the edit on the shelf as v2 after you approve the push, and my-app pins v2. In a team, a pull request comes between the two. Step 6: capshelf status in other-app reports update available. Step 7: capshelf update moves the pin of other-app to v2, only when other-app runs it." />
   </picture>
 </p>
 
@@ -72,7 +72,8 @@ Capshelf uses four terms:
 - A **pin** is an entry in a project's lock. It records the exact version of
   one shared item.
 - **Drift** is a difference between a project's files and its pin.
-- To **promote** is to commit a local edit back to the data repo.
+- To **promote** is to send a local edit back to the data repo, as a pull
+  request or as a direct push.
 
 The parts, and what each one reads and writes:
 
@@ -80,31 +81,28 @@ The parts, and what each one reads and writes:
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/diagram-architecture-dark.svg">
     <img src="docs/diagram-architecture-light.svg" width="900"
-      alt="Three columns. Left: a Git host holds the origin of the data repo. You push to it with git, and Capshelf only fetches. The data repo holds skills, plugins, subagents, mcp, settings, codex config, Pi extensions, and bundles. Any other Git repo can give a remote skill or plugin through capshelf add with a URL. Middle: the capshelf binary reads items at pinned commits from the data repo. share and promote make local commits there. status, ls, search, and ui only read. add, apply, and update write agent files and the lock. A bundled capshelf skill lets your agent run the commands. Capshelf reads skills.sh skills, Claude marketplace plugins, personal Claude skills, and Claude Code transcripts, and never changes them. Right: a project holds .capshelf with the committed manifest and lock and the gitignored local files, plus the agent files that Capshelf writes. Claude Code, Codex CLI, and Pi read those agent files." />
+      alt="Three columns. Left: a Git host holds the origin of the data repo. Capshelf fetches from it, and pushes to it only after you approve. Capshelf keeps its own clone of the data repo, which holds skills, plugins, subagents, mcp, settings, codex config, Pi extensions, and bundles. Any other Git repo can give a remote skill or plugin through capshelf add with a URL. Middle: the capshelf binary reads items at pinned commits from the data repo. share and promote commit and push there. status, ls, search, and ui only read. add, apply, and update write agent files and the lock. A bundled capshelf skill lets your agent run the commands. Capshelf reads skills.sh skills, Claude marketplace plugins, personal Claude skills, and Claude Code transcripts, and never changes them. Right: a project holds .capshelf with the committed manifest and lock and the gitignored local files, plus the agent files that Capshelf writes. Claude Code, Codex CLI, and Pi read those agent files." />
   </picture>
 </p>
 
 ## Try it in two minutes
 
-This trial creates a local data repo with no remote. It changes only the
-project you run it in. It needs a project with at least one skill under
+This trial creates a data repo on this machine, in a folder that Capshelf
+manages. It changes only the project you run it in. It needs a project with at least one skill under
 `.agents/skills/` or `.claude/skills/`. To create one, see
 [`docs/getting-started.md`](docs/getting-started.md).
 
 ```bash
-DATA=~/agent-config    # a folder you choose and can see
-git init "$DATA"
-git -C "$DATA" commit --allow-empty -m "initialize shared agent config"
-
 cd ~/code/my-app
-capshelf init --data "$DATA" --no-upstream
+capshelf init --new local
 capshelf share       # mark the skills this project already has, then press enter
 capshelf status
 ```
 
-Then run the same `init` in a second project, followed by `capshelf add`. The
-picker shows the skills that the first project shared. For a data repo that
-your team pushes to, see [`docs/getting-started.md`](docs/getting-started.md).
+`init` prints the `file://` URL of the new data repo. In a second project, run
+`capshelf init --data <url>` with that URL, then `capshelf add`. The picker
+shows the skills that the first project shared. For a data repo on a Git host,
+see [`docs/getting-started.md`](docs/getting-started.md).
 
 ## Edit in one project. The others stay put.
 
@@ -119,7 +117,7 @@ capshelf keep-local security-review --reason "project-specific review rules"
 capshelf revert security-review --yes
 ```
 
-`promote` updates the lock of the current project only. Every other project
+`promote` shows the change and asks before it pushes. Every other project
 keeps its pin until it runs `capshelf update`. When a newer version arrives
 while you still have an edit, `capshelf update <item> --merge` does a
 three-way merge into the installed copy.
@@ -188,14 +186,16 @@ terminal, it refuses unless you add `--yes`.
 ## Teams review in pull requests. CI fails on drift.
 
 ```bash
-# Alice, in ~/code/billing
+# Alice, in ~/code/billing: push a branch and open a pull request
 capshelf promote security-review -m "add SQLi checklist"
-git -C "$(capshelf data path)" push   # or open a pull request
 
-# Bob, in ~/code/checkout
-capshelf data sync                   # fetch and fast-forward the data repo
+# after the merge, Alice and Bob each run:
 capshelf update security-review
 ```
+
+For a hosted data repo, `promote` pushes `propose/skills-security-review` and
+opens a pull request with `gh`. Alice's lock does not move until the merge.
+Use `capshelf config promote-mode direct` to push without a pull request.
 
 `promote` refuses when the data repo holds a newer version than the project
 pinned, so it does not overwrite a teammate's change. In CI,
@@ -301,9 +301,9 @@ newer on your `PATH`.
 
 ## What Capshelf never does
 
-- It never pushes. Sharing upstream is a separate `git push` in the data repo.
-- It never syncs in the background. Six operations reach the network, and only
-  when you run them. [`docs/security.md`](docs/security.md) lists them.
+- It never pushes without your approval. A script must pass `--yes`.
+- It never syncs in the background. Only a command that you run reaches the
+  network. [`docs/security.md`](docs/security.md) lists each case.
 - It never changes a project that did not ask for the change.
 - It never overwrites the values a project set in a merged config file.
 - It never edits skills managed by `skills.sh`, Claude marketplace plugins,
@@ -328,7 +328,7 @@ newer on your `PATH`.
 ### How do I share Claude Code skills across multiple projects?
 
 Put the skills in one Git repo, the data repo. In each project, run
-`capshelf init --data <repo>`, then `capshelf add` to pick the skills that
+`capshelf init --data <url>`, then `capshelf add` to pick the skills that
 project needs. Each skill installs under `.agents/skills/<name>/`. Claude
 Code reads it through a `.claude/skills/<name>` symlink, and Codex CLI and Pi
 read `.agents/skills/` directly.
@@ -355,14 +355,13 @@ from your data repo.
 ### Does Capshelf need an account or a server?
 
 No. The data repo is a Git repo that you own, on your machine or on any Git
-host. Capshelf makes local commits in it and never pushes. You push with
-`git push` when you are ready.
+host. Capshelf uses your own Git access, and asks before it pushes.
 
 ### What does a teammate get after a fresh clone?
 
 The committed lock lists each team item and its pin. The teammate runs
-`capshelf init`, then `capshelf apply`, and gets the same versions. When the
-project records its data repo upstream, `init` clones that repo. Items in
+`capshelf apply` and gets the same versions. When the project records its data
+repo upstream, `apply` clones that repo. Items in
 local scope are not in the committed lock, so a teammate does not get them.
 
 ### Which agents and systems does Capshelf support?
@@ -394,7 +393,7 @@ remote are in [`docs/getting-started.md`](docs/getting-started.md).
 - [`docs/getting-started.md`](docs/getting-started.md): install, create a data repo, connect and join projects
 - [`docs/cli.md`](docs/cli.md): full command reference, flags, exit codes
 - [`docs/architecture.md`](docs/architecture.md): data model and rationale
-- [`docs/team-workflow.md`](docs/team-workflow.md): team loop, `data sync`, review recipe, CI drift gate
+- [`docs/team-workflow.md`](docs/team-workflow.md): team loop, pull requests, CI drift gate
 - [`docs/security.md`](docs/security.md): trust model, threat model per item kind, guidance for teams
 - [`docs/marketplaces.md`](docs/marketplaces.md): Claude/Cowork and Codex plugin catalogs in the data repo
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): build, test, and record the demo

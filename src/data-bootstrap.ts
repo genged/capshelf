@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, dirname, join } from "node:path";
 import { CliError, PreconditionError } from "./errors";
 import {
   cloneRepository,
@@ -74,7 +75,20 @@ export function defaultClonePath(
   const xdg = env.XDG_DATA_HOME;
   const base =
     xdg && xdg.trim().length > 0 ? xdg : join(homedir(), ".local", "share");
-  return join(base, PRODUCT_NAME, "data", ...cloneRelativeSegments(upstream));
+  return join(base, PRODUCT_NAME, "data", ...dataCloneSegments(upstream));
+}
+
+/**
+ * A file:// upstream gets a short name plus a hash of its full path, so a
+ * status line stays readable and two repos with one name do not collide.
+ * Every other upstream mirrors its host and path.
+ */
+function dataCloneSegments(upstream: string): string[] {
+  if (!upstream.startsWith("file://")) return cloneRelativeSegments(upstream);
+  const path = new URL(upstream).pathname.replace(/\/+$/, "");
+  const name = basename(path).replace(/\.git$/, "") || "data";
+  const hash = createHash("sha256").update(upstream).digest("hex").slice(0, 8);
+  return ["local", `${name}-${hash}`];
 }
 
 /**
@@ -114,6 +128,8 @@ export interface ClonePathLabels {
   subject: string;
   repair: string;
   partialClone: string;
+  /** What to do when `git clone` itself fails. */
+  cloneFailure: string;
 }
 
 const DATA_REPO_CLONE_LABELS: ClonePathLabels = {
@@ -121,6 +137,9 @@ const DATA_REPO_CLONE_LABELS: ClonePathLabels = {
   repair: `use an explicit local path with:\n  ${PRODUCT_NAME} init --data <local-path>`,
   partialClone:
     "the clone may be partial or corrupted; remove it and retry, or",
+  cloneFailure:
+    "fix the URL, authenticate with Git, or clone manually and run:\n" +
+    `  ${PRODUCT_NAME} init --data <local-path>`,
 };
 
 /** Never fetches or pulls: after bootstrap the clone is user-owned state. */
@@ -130,7 +149,7 @@ export async function ensureClone(
   upstream: string,
   labels: Partial<ClonePathLabels> = {},
 ): Promise<EnsureCloneResult> {
-  const { subject, repair, partialClone } = {
+  const { subject, repair, partialClone, cloneFailure } = {
     ...DATA_REPO_CLONE_LABELS,
     ...labels,
   };
@@ -138,7 +157,10 @@ export async function ensureClone(
     await mkdir(dirname(clonePath), { recursive: true });
     const clone = await cloneRepository(dirname(clonePath), url, clonePath);
     if (clone.exitCode !== 0) {
-      throw new CliError(cloneFailedMessage(url, clone.stderr), {});
+      throw new CliError(
+        cloneFailedMessage(url, clone.stderr, cloneFailure),
+        {},
+      );
     }
     return { cloned: true };
   }
@@ -195,7 +217,11 @@ async function cloneTargetAbsent(clonePath: string): Promise<boolean> {
   }
 }
 
-function cloneFailedMessage(url: string, stderr: string): string {
+function cloneFailedMessage(
+  url: string,
+  stderr: string,
+  advice: string,
+): string {
   const reported = stderr.length > 0 ? stderr : "(no output)";
   const indented = reported
     .split("\n")
@@ -206,8 +232,7 @@ function cloneFailedMessage(url: string, stderr: string): string {
     `  ${url}\n\n` +
     "git reported:\n" +
     `${indented}\n\n` +
-    "fix the URL, authenticate with Git, or clone manually and run:\n" +
-    `  ${PRODUCT_NAME} init --data <local-path>`
+    advice
   );
 }
 

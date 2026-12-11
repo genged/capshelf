@@ -10,7 +10,6 @@ export XDG_DATA_HOME="$TMP/xdg"
 DATA="$TMP/data"
 A="$TMP/project-a"
 URL="file://$DATA"
-CLONE="$XDG_DATA_HOME/capshelf/data/localhost$DATA"
 
 mkdir -p "$HOME" "$DATA/skills/hello" "$A"
 printf '%s\n' '---' 'name: hello' '---' '' 'hello v1' > "$DATA/skills/hello/SKILL.md"
@@ -21,6 +20,12 @@ git -C "$DATA" commit -qm baseline
 init_git_repo "$A"
 
 (cd "$A" && "${CLI[@]}" init --data "$URL" --no-upstream > "$TMP/init.txt")
+# The clone path layout belongs to capshelf, so read it instead of rebuilding it.
+CLONE="$(cd "$A" && "${CLI[@]}" data path)"
+case "$CLONE" in
+  "$XDG_DATA_HOME"/capshelf/data/*) ;;
+  *) echo "clone outside the capshelf data folder: $CLONE" >&2; exit 1 ;;
+esac
 assert_fixed_contains 'cloned data repo:' "$TMP/init.txt"
 assert_fixed_contains "$URL" "$TMP/init.txt"
 assert_fixed_contains 'bound project data repo:' "$TMP/init.txt"

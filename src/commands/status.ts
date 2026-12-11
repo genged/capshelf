@@ -22,9 +22,11 @@ import {
   resolveStatusDataRepo,
   rowFailsStrict,
 } from "../status-report";
+import { prepareOwnedDataRepo } from "../command-context";
 
 interface StatusOptions {
   json?: boolean;
+  offline?: boolean;
   checkUpstream?: boolean;
   strict?: boolean;
   diff?: boolean;
@@ -50,6 +52,10 @@ export function registerStatus(program: Command): void {
     .option(
       "--diff-view <view>",
       "select installed, upstream, or all (implies --diff)",
+    )
+    .option(
+      "--offline",
+      "do not clone or fetch the data repo, even when a pinned commit is missing",
     )
     .option("--project", "show committed project-scope items only")
     .option("--local", "show clone-local items only")
@@ -82,6 +88,13 @@ export function registerStatus(program: Command): void {
         const localLock = await loadLocalLock(project);
         const loadedRemotes = await loadRemotesLock(project);
         assertNoScopeCollisions(projectLock, localLock);
+        await prepareOwnedDataRepo({
+          project,
+          manifest,
+          cmd,
+          locks: [projectLock, localLock],
+          offline: opts.offline === true,
+        });
         const dataRepo = await resolveStatusDataRepo({
           override: globalOpts(cmd).data,
           manifest,

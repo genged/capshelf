@@ -41,10 +41,12 @@ Requirements:
               └─────────► the data repo this project is bound to
 ```
 
-Each project binds to **exactly one** data repo. Portable project intent is
-recorded in `.capshelf/capshelf.json`; the machine-specific clone path and
-clone-local item intent live in `.capshelf/local.json`, which is ignored by
-`.capshelf/.gitignore`. The binary is shared by all projects. Each project
+Each project binds to **exactly one** data repo, named by the URL in
+`dataRepoUpstream`. Capshelf keeps its own clone of it, at a path derived from
+that URL, so every project and command on one machine find the same clone.
+Portable project intent is recorded in `.capshelf/capshelf.json`; the
+machine-specific clone path and clone-local item intent live in
+`.capshelf/local.json`, which is ignored by `.capshelf/.gitignore`. The binary is shared by all projects. Each project
 pins committed managed items to a content hash + source commit in
 `.capshelf/capshelf.lock.json`; clone-local pins live in
 `.capshelf/local.lock.json`. Default-mode `.claude/skills/<name>` symlinks
@@ -265,22 +267,55 @@ because local ownership is already recorded in `.capshelf/local.json` and
 `.capshelf/local.lock.json`.
 
 `dataRepo` resolution order:
-1. `--data <path>` CLI flag (one-shot override)
+1. `--data <path>` CLI flag (one-shot override, deprecated)
 2. `dataRepo` field in `.capshelf/local.json`
-3. `$CAPSHELF_HOME` env var
-4. fail with a clear message
+3. `$CAPSHELF_HOME` env var (deprecated)
+4. the capshelf-owned clone of `dataRepoUpstream`, at
+   `$XDG_DATA_HOME/capshelf/data/<host>/<path>`, or
+   `$XDG_DATA_HOME/capshelf/data/local/<name>-<hash>` for a `file://` URL.
+   A command that needs the data repo clones it there when it is missing.
+5. fail with a clear message
 
 `.capshelf/capshelf.json` must not store per-machine absolute paths.
-`.capshelf/local.json` is written by `init` and `set-data`, and those
-commands ensure it appears in `.capshelf/.gitignore`.
+`.capshelf/local.json` is written by `init`, `set-data`, and `data migrate`,
+and those commands ensure it appears in `.capshelf/.gitignore`. A clone at the
+owned path is the owned clone, whichever entry selected it. A recorded binding
+whose clone is gone falls back to the owned clone.
 
 When `dataRepoUpstream` is present, capshelf verifies that the resolved local
 clone's `origin` remote normalizes to the same URL before using the data repo.
-This check runs for `set-data`, `.capshelf/local.json`, `--data`, and env-var
-bindings. Outside the one-time clone `init` performs for a remote URL,
-capshelf does not fetch or clone; if a lock `sourceCommit` is missing,
-the user has either pointed at the wrong clone, needs to fetch, or has a data
-repo whose history was rewritten.
+This check runs for every binding. A changed upstream therefore stops an
+initialized machine until `data migrate` gets consent to follow it.
+
+### The capshelf-owned clone
+
+```
+ main worktree      fast-forward only, never edited
+ .git/capshelf.lock serializes fetch, fast-forward, worktree, and push
+ detached worktree  under $XDG_DATA_HOME/capshelf/work/, one per publish,
+                    removed when the command ends
+ propose/<kind>-<name>  local branch, one per proposed item
+```
+
+The main worktree stays at the tip of the default branch and clean, so every
+read that walks from `HEAD` reads the default branch. No read needs to move to
+a remote-tracking ref. A change in the main worktree that no command made
+stops every publish.
+
+Publication (`promote`, `share`, `marketplace`) runs the existing commit code
+against a detached worktree at the tip of the default branch. In pr mode the
+commit moves to `propose/<kind>-<name>`: a new branch is the commit itself, and
+a branch that this machine already pushed gets a new commit with the same tree.
+Its parents are the branch tip and, when the default branch moved, the default
+branch, so the pull request diff stays the proposed change only. In direct mode
+the commit is pushed to the default branch, and the main worktree fast-forwards
+to it.
+
+In pr mode the project lock never pins a proposal commit. The project keeps
+the edit as local drift. Later commands compare the project's files with the
+local proposal branch: `status` reports `proposed on`, and `update` replaces a
+proposed edit without a hold when the default branch changed the item. This
+removes the `missing_source_commit` state that a squash merge used to leave.
 
 Remote URL normalization is intentionally git-specific. Supported forms such as
 `git@github.com:org/repo.git`, `ssh://git@github.com/org/repo`,
@@ -914,10 +949,13 @@ another:
 3. **`update` is opt-in per-project.** Other projects remain pinned to their
    old sha; their `status` reports "update available" but files don't change.
 
-Two commands fetch the data repo's `origin`: `data sync` and `update`. Their
-only branch change is a safe fast-forward. Without `--data`, they fetch only a
-data repo that the project's own files cannot select, because `git fetch` can
-run a program that the repository's config names. A dry run and `--offline` do not
+For a recorded binding, two commands fetch the data repo's `origin`:
+`data sync` and `update`. Their only branch change is a safe fast-forward.
+Without `--data`, they fetch only a data repo that the project's own files
+cannot select, because `git fetch` can run a program that the repository's
+config names. The owned clone is made by capshelf from a URL, so no project
+file selects its config, and the fetch rules in
+[`docs/cli.md`](cli.md) under The capshelf-owned clone apply. A dry run and `--offline` do not
 fetch. A failed fetch prints a warning, and `update` continues from the local
 clone. In the other direction, a stale promote is a conflict (exit 3): `promote`
 refuses to overwrite data-repo content newer than the calling project's
@@ -943,6 +981,10 @@ repository's normal commit hooks:
 |---|---|---|---|
 | generated commit | share and promote of copy items and subagents, marketplace | the files it wrote | `HEAD`, those files, the index |
 | existing-worktree commit | fragment promote | nothing | `HEAD` and the index only |
+
+With the owned clone, both run in the detached publish worktree. A fragment
+promote there commits the source that `promote` derived from the project's
+output file, or an edit carried over from the main worktree.
 
 The difference is who authored the content. A generated commit builds a tree
 from the project, so restoring its files on failure restores what capshelf

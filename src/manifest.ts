@@ -38,7 +38,9 @@ export const ManifestSchema = z
       .string()
       .optional()
       .refine(
-        (value) => value === undefined || normalizeRemoteUrl(value) !== null,
+        (value) =>
+          value === undefined ||
+          normalizeRemoteUrl(value, { allowFileUrls: true }) !== null,
         {
           message: "dataRepoUpstream must be a supported git remote URL",
         },

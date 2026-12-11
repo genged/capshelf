@@ -12,7 +12,10 @@ export class UpstreamVerificationError extends CheckFailedError {}
 
 export function normalizedManifestUpstream(manifest: Manifest): string | null {
   if (!manifest.dataRepoUpstream) return null;
-  const normalized = normalizeRemoteUrl(manifest.dataRepoUpstream);
+  // A local data repo made by `init --new` records a file:// upstream.
+  const normalized = normalizeRemoteUrl(manifest.dataRepoUpstream, {
+    allowFileUrls: true,
+  });
   if (!normalized) {
     throw new Error(
       `invalid dataRepoUpstream in ${METADATA_DIR}/${MANIFEST_FILE}: ${manifest.dataRepoUpstream}`,
@@ -39,17 +42,17 @@ export async function verifyDataRepoUpstream(
     );
   }
 
-  const normalizedOrigin = normalizeRemoteUrl(origin);
+  const normalizedOrigin = normalizeRemoteUrl(origin, { allowFileUrls: true });
   if (normalizedOrigin !== upstream) {
     throw new UpstreamVerificationError(
       `data repo at ${dataRepo} is bound to the wrong upstream.\n\n` +
         `  ${METADATA_DIR}/${MANIFEST_FILE} declares: ${upstream}\n` +
         `  local clone origin:     ${normalizedOrigin ?? origin.trim()}\n\n` +
         "  fix by one of:\n" +
-        "    - point capshelf at a clone of the declared upstream:\n" +
-        "        capshelf set-data <path-to-correct-clone>\n" +
+        "    - if you trust the declared upstream, use it on this machine:\n" +
+        "        capshelf data migrate\n" +
         `    - change the project's declared upstream (commits to ${METADATA_DIR}/${MANIFEST_FILE}):\n` +
-        "        capshelf set-upstream <new-url>",
+        "        capshelf data upstream <new-url>",
     );
   }
 }

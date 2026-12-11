@@ -85,6 +85,7 @@ import { sanitizeDisplayText } from "../pick-core";
 import { installedPath } from "../installed";
 import { PRODUCT_NAME, METADATA_SIDECAR } from "../identity";
 import { adoptIntoDataRepo } from "../data-repo-adopt";
+import { ownedShareClone, shareThroughOwnedClone } from "./share-owned";
 import { printPrivateDotenvWarnings } from "../dotfiles";
 import {
   printRuntimeWarnings,
@@ -152,6 +153,26 @@ export interface ShareOptions {
 }
 
 export async function shareOne(
+  itemRef: string,
+  opts: ShareOptions,
+  cmd: Command,
+): Promise<void> {
+  const owned = await ownedShareClone(cmd, opts);
+  if (owned !== null) {
+    const ref = parseItemRef(itemRef);
+    await shareThroughOwnedClone({
+      ...owned,
+      kind: ref.kind ?? "skills",
+      name: ref.name,
+      opts,
+      share: (inner) => shareOneHere(itemRef, inner, cmd),
+    });
+    return;
+  }
+  await shareOneHere(itemRef, opts, cmd);
+}
+
+async function shareOneHere(
   itemRef: string,
   opts: ShareOptions,
   cmd: Command,

@@ -17,6 +17,18 @@ export function registerPromote(program: Command): void {
       "intentionally overwrite data-repo content newer than this project's lock",
     )
     .option("-m, --message <msg>", "git commit message")
+    .option(
+      "--pick <path>",
+      "add a project-only value from the generated output to the fragment; repeatable (fragment items)",
+      (value: string, previous: string[] | undefined) => [
+        ...(previous ?? []),
+        value,
+      ],
+    )
+    .option(
+      "--yes",
+      "push from the capshelf-owned data repo clone without asking",
+    )
     .option("--json", "output JSON")
     .action(
       async (

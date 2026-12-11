@@ -18,7 +18,8 @@ import { assertWritableLock, dataKey, loadLocalLock, loadLock } from "../lock";
 import type { Lock } from "../lock";
 import { loadManifest } from "../manifest";
 import { isFragmentKindName } from "../master";
-import type { FragmentItemKind } from "../master";
+import type { FragmentItemKind, ItemKind } from "../master";
+import { ownedShareClone, shareThroughOwnedClone } from "./share-owned";
 import { capshelfCommandPrefix, projectRoot, shellArg } from "../paths";
 import { pickItems, pickTerminalUnavailable } from "../pick";
 import { sanitizeDisplayText } from "../pick-core";
@@ -108,6 +109,26 @@ export async function runInteractiveShare(request: {
   const skipped: string[] = [];
   const failed: string[] = [];
   const dataOverride = globalOpts(request.cmd).data;
+  // From the capshelf-owned clone each item is published on its own.
+  const owned = await ownedShareClone(request.cmd, { boundRepo: dataRepo });
+  const publish = async (
+    kind: ItemKind,
+    name: string,
+    options: ShareOptions,
+    share: (inner: ShareOptions) => Promise<void>,
+  ): Promise<void> => {
+    if (owned === null) {
+      await share(options);
+      return;
+    }
+    await shareThroughOwnedClone({
+      ...owned,
+      kind,
+      name,
+      opts: options,
+      share,
+    });
+  };
   for (const planned of plannedItemSharesFromMarks(itemMarks)) {
     const scope =
       planned.kind === "subagents"
@@ -134,22 +155,19 @@ export async function runInteractiveShare(request: {
         boundRepo: dataRepo,
       };
       if (planned.kind === "subagents") {
-        await shareSubagent(
+        await publish(
+          planned.kind,
           planned.name,
-          "project",
           {
             ...options,
             ...(planned.target !== null && { target: planned.target }),
           },
-          request.cmd,
+          (inner) => shareSubagent(planned.name, "project", inner, request.cmd),
         );
       } else {
-        await shareCopyItem(
-          planned.kind,
-          planned.name,
-          null,
-          options,
-          request.cmd,
+        const kind = planned.kind;
+        await publish(kind, planned.name, options, (inner) =>
+          shareCopyItem(kind, planned.name, null, inner, request.cmd),
         );
       }
       console.log(`  ${command}`);
@@ -189,10 +207,10 @@ export async function runInteractiveShare(request: {
       await assertMarksFresh(planned, { project, dataRepo }, (changed) =>
         changed.map((mark) => mark.pick).join(", "),
       );
-      await shareFragment(
-        planned.kind,
+      const fragmentKind = planned.kind;
+      await publish(
+        fragmentKind,
         name,
-        "project",
         {
           ...(planned.picks.length > 0 && { pick: planned.picks }),
           ...(planned.target !== null && { target: planned.target }),
@@ -202,7 +220,8 @@ export async function runInteractiveShare(request: {
           suppressGuidance: true,
           boundRepo: dataRepo,
         },
-        request.cmd,
+        (inner) =>
+          shareFragment(fragmentKind, name, "project", inner, request.cmd),
       );
       shared.push(ref);
     } catch (error) {
@@ -227,7 +246,9 @@ export async function runInteractiveShare(request: {
   if (failed.length > 0) parts.push(`${failed.length} failed`);
   console.log("");
   console.log(`${failed.length > 0 ? "!" : "✓"} ${parts.join(", ")}`);
-  if (shared.length > 0) await printShareUpstreamGuidance(dataRepo);
+  if (shared.length > 0 && owned === null) {
+    await printShareUpstreamGuidance(dataRepo);
+  }
   return { outcome: "shared", shared, skipped, failed };
 }
 

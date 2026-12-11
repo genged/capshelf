@@ -27,7 +27,12 @@ export interface PromoteResult {
    * "already-upstream": content is byte-identical to upstream, so the lock was
    * re-pinned without a commit. Consumers must tolerate new action values.
    */
-  action: "promoted" | "created" | "already-current" | "already-upstream";
+  action:
+    | "promoted"
+    | "created"
+    | "already-current"
+    | "already-upstream"
+    | "proposed";
   sha: string;
   sourceCommit: string;
   pin?: PinnedSource;
@@ -37,6 +42,16 @@ export interface PromoteResult {
   staleOverride?: true;
   runtimeWarnings?: RuntimeWarning[];
   privateDotenvWarnings?: string[];
+  /** Set when the owned clone pushed the commit. */
+  push?: PushOutcome;
+}
+
+export interface PushOutcome {
+  mode: "pr" | "direct";
+  /** The branch that received the commit. */
+  branch: string;
+  commit: string;
+  pullRequest?: { url: string | null; state: string };
 }
 
 export interface AdoptOptions {
