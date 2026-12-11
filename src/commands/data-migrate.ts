@@ -17,7 +17,6 @@ import {
   defaultLocalRepoDir,
   fileUpstream,
 } from "../data-create";
-import { resolveDataRepoSource } from "../data-repo";
 import { CliError, PreconditionError } from "../errors";
 import {
   fetchOrigin,
@@ -27,7 +26,7 @@ import {
   sourceRead,
   sourceWrite,
 } from "../git";
-import { PRODUCT_NAME } from "../identity";
+import { HOME_ENV, PRODUCT_NAME } from "../identity";
 import { loadLocalConfig, saveLocalConfig } from "../local-config";
 import { loadLocalLock, loadLock } from "../lock";
 import type { Lock } from "../lock";
@@ -39,9 +38,12 @@ import {
   isOwnedClone,
   manifestUpstream,
 } from "../owned-clone";
-import { projectRoot } from "../paths";
+import { normalizePath, projectRoot } from "../paths";
 import { proposalBranchFor } from "../proposal";
-import { verifyDataRepoUpstream } from "../upstream-check";
+import {
+  UpstreamVerificationError,
+  verifyDataRepoUpstream,
+} from "../upstream-check";
 
 interface MigrateOptions {
   yes?: boolean;
@@ -106,22 +108,27 @@ export function buildDataMigrate(name: string): Command {
       const project = projectRoot();
       const manifest = await loadManifest(project);
       const local = await loadLocalConfig(project);
-      const binding = await resolveDataRepoSource({ manifest, project });
-      if (
-        binding.path === null ||
-        binding.source === "owned" ||
-        isOwnedClone(manifest, binding.path)
-      ) {
+      // Read the recorded binding directly: resolution would refuse a clone
+      // whose origin no longer matches the manifest, the case to repair here.
+      const recorded = local?.dataRepo ?? process.env[HOME_ENV] ?? null;
+      const bindingSource = local !== null ? "local" : "env";
+      if (recorded === null) {
+        throw new PreconditionError(
+          "nothing to migrate: this project records no data repo path",
+        );
+      }
+      const from = normalizePath(recorded, project);
+      if (isOwnedClone(manifest, from)) {
         throw new PreconditionError(
           "nothing to migrate: this project already uses the capshelf-owned clone",
         );
       }
-      const from = binding.path;
       const json = opts.json === true;
       const yes = opts.yes === true;
 
       let upstream = manifestUpstream(manifest);
       let bareCopy: string | undefined;
+      let switched = false;
       if (upstream === null) {
         const origin = await originRemoteUrl(from);
         upstream = origin
@@ -151,14 +158,32 @@ export function buildDataMigrate(name: string): Command {
           upstream = fileUpstream(bareCopy);
         }
       } else {
-        await verifyDataRepoUpstream(from, manifest);
+        try {
+          await verifyDataRepoUpstream(from, manifest);
+        } catch (error) {
+          if (!(error instanceof UpstreamVerificationError)) throw error;
+          // The project now names another data repo than this machine's
+          // clone. Following it is a trust decision, so it needs consent.
+          const allowed = await confirmOrRefuse({
+            question: `this project now names the data repo ${upstream}, not the one in ${from}. Use ${upstream}?`,
+            yes,
+            json,
+            refusal: `the project names a different data repo (${upstream}), and switching to it needs consent`,
+          });
+          if (!allowed) throw new PreconditionError("nothing was changed");
+          switched = true;
+        }
       }
 
       const locks = [await loadLock(project), await loadLocalLock(project)];
       const commits = pinnedCommits(locks);
       let unpushed: string[] = [];
       let pushedBranch: string | undefined;
-      if (bareCopy === undefined && (await originRemoteUrl(from)) !== null) {
+      if (
+        bareCopy === undefined &&
+        !switched &&
+        (await originRemoteUrl(from)) !== null
+      ) {
         await fetchOrigin(from, { timeoutMs: OWNED_FETCH_TIMEOUT_MS });
         unpushed = await unpushedCommits(from, commits);
         if (unpushed.length > 0) {
@@ -248,7 +273,7 @@ export function buildDataMigrate(name: string): Command {
           `  ⚠ the clone lacks ${missing.length} pinned commit(s): ${missing.join(", ")}`,
         );
       }
-      if (binding.source === "env") {
+      if (bindingSource === "env") {
         console.log(
           "  $CAPSHELF_HOME is no longer needed; .capshelf/local.json now names the clone",
         );

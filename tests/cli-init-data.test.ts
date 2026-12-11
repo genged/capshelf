@@ -1,3 +1,5 @@
+import { defaultClonePath } from "../src/data-bootstrap";
+import { normalizeRemoteUrl } from "../src/git";
 import { $, file } from "bun";
 import { describe, expect, test } from "bun:test";
 import { chmod, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
@@ -340,12 +342,10 @@ describe("cli integration", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const clonePath = join(
-      xdg,
-      "capshelf",
-      "data",
-      "localhost",
-      ...dataRepo.split("/").filter(Boolean),
+    // A file:// upstream gets a short name plus a hash of its URL.
+    const clonePath = defaultClonePath(
+      normalizeRemoteUrl(url, { allowFileUrls: true })!,
+      { XDG_DATA_HOME: xdg },
     );
     const stdout = result.stdout.toString();
     expect(stdout).toContain(`cloned data repo:\n  ${url}\n  -> ${clonePath}`);

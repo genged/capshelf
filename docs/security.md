@@ -30,10 +30,12 @@ There is no meaningful "config-only, therefore safe" tier. Treat
 `capshelf add` the way you treat adding a dependency, and treat write access
 to the data repo the way you treat commit access to a shared library.
 
-What capshelf itself does on your machine is narrow: it reads the data repo
-clone you bound, writes managed files inside the current project, and commits
+What capshelf itself does on your machine is narrow: it reads its own clone
+of the data repo, writes managed files inside the current project, and commits
 to the data repo only on explicit `share`, `promote`, and `marketplace`
-catalog mutations. Each of these commits locally and never pushes. `init` and
+catalog mutations. With the capshelf-owned clone, each of these pushes after
+a question that a terminal answers, or after `--yes`. With a data repo path
+that you chose (deprecated), each commits locally and never pushes. `init` and
 `ui` also write one file outside the project: the project registry at
 `$XDG_CONFIG_HOME/capshelf/projects.json`. It holds project paths and dates,
 and no command removes an entry. `status` reads the Claude Code transcripts on
@@ -135,31 +137,55 @@ that boundary:
   moved data-repo HEAD changes nothing until a project opts in with `update`.
   `keep-local` is an explicit exception: it preserves the pin as a recovery
   point while allowing installed copy-item bytes to differ.
-- **Network I/O only on request, with one exception.** Capshelf never
-  pushes. `promote` commits to your local clone and prints the `git push`
-  you may choose to run. It does not fetch the data repo behind your back
-  either. Six network operations exist: the clone
-  `init` performs for a remote upstream, the explicit `capshelf data sync`
-  command, the fetch at the start of `capshelf update`, the Homebrew
-  `self-update` command, `capshelf add <url>` including `--list`, and
-  `capshelf status --check-upstream`. `init` clones once, from
-  `--data <url>` or from a committed `dataRepoUpstream`. `capshelf ui`
-  listens on 127.0.0.1 and makes no outbound connection. `data sync` and
-  `update` talk to the data repo's `origin`. They fetch, and they fast-forward
-  only when that is safe. `update --offline` and `update --dry-run` do not
-  fetch. `git fetch` can run a program that the repository's config names, for
-  example `core.sshCommand`. So neither command fetches when the project's own
-  files can select the data repo: a relative binding, a binding that the
-  project's Git tracks, or a data repo inside the project. `update` prints a
-  warning and uses the local copy. `data sync` exits 3. To fetch that
-  repository on purpose, pass its path with `--data`. A URL on the command line is the only way `add`
-  reaches the network. `apply`, `promote`, and a bare `status` never open a
-  connection, whatever the project holds. The exception is the startup
-  update check of an interactive Homebrew install. Any command can first run
+- **Network I/O only for named reasons, with one exception.** Capshelf talks
+  to the data repo's `origin` in these cases:
+  - `init` clones the upstream, or creates it with `init --new`.
+  - A command that needs the data repo clones the declared upstream when no
+    clone is at the owned path.
+  - `update` and `add` fetch and fast-forward the owned clone first.
+  - `apply` and `status` fetch only when the lock pins a commit that the clone
+    does not have. The lock never changes.
+  - `promote`, `share`, and the `marketplace` mutations fetch, then push after
+    consent. In pr mode they also run `gh` to open a pull request.
+  - `data upstream` pushes the history of a data repo on this machine to a
+    new URL, and `data migrate` pushes unpushed promote commits, each after
+    consent.
+  - The deprecated `data sync` fetches on request.
+
+  Other network use: the Homebrew `self-update` command,
+  `capshelf add <url>` including `--list`, and
+  `capshelf status --check-upstream`. `apply --offline`, `status --offline`,
+  `update --offline`, and `update --dry-run` do not fetch. `capshelf ui`
+  listens on 127.0.0.1 and makes no outbound connection. Every fetch, clone,
+  and push that runs inside another command sets `GIT_TERMINAL_PROMPT=0`, so
+  a missing credential fails and does not wait.
+
+  `git fetch` can run a program that the repository's config names, for
+  example `core.sshCommand`. The owned clone is made by capshelf from a URL,
+  so no project file selects its config. For a recorded binding, neither
+  `update` nor `data sync` fetches when the project's own files can select
+  the data repo: a relative binding, a binding that the project's Git tracks,
+  or a data repo inside the project. `update` prints a warning and uses the
+  local copy. `data sync` exits 3. To fetch that repository on purpose, pass
+  its path with `--data`. A URL on the command line is the only way `add`
+  reaches a repository outside the shelf. The exception is the startup update
+  check of an interactive Homebrew install. Any command can first run
   `brew outdated` to offer an update, and Homebrew can update its own data
   over the network before it answers. A check is cached for 24 hours, also
-  when it fails. `CI`, `--json`, and
-  `CAPSHELF_NO_SELF_UPDATE=1` turn the check off.
+  when it fails. `CI`, `--json`, and `CAPSHELF_NO_SELF_UPDATE=1` turn the
+  check off.
+- **A push is a question, not a side effect.** Before every push, capshelf
+  prints `git diff --stat` of the change and asks. Without a terminal, or with
+  `--json`, only `--yes` answers. Review the diff for secrets before you
+  answer: a pushed commit leaves the machine. An agent may run a pushing
+  command only with the user's permission, as the agent guide says.
+- **A changed upstream is a trust decision.** The owned clone's path comes
+  from `dataRepoUpstream`, which a project PR can change. On a machine that
+  already uses the project, a clone whose `origin` differs from the manifest
+  is refused with exit 4, and `capshelf data migrate` switches only after a
+  question. A fresh clone of the project uses the URL that its manifest
+  names, so review a change to `dataRepoUpstream` like a change to a
+  dependency source.
 - **A remote skill or plugin carries no review.** `capshelf add <url>`
   installs code from a repository nobody on your team reviewed. There is no registry, no signing,
   and no scanning. Before the install, capshelf prints the repository, the
@@ -169,9 +195,9 @@ that boundary:
   repository. Repository-controlled text in that prompt — file names and the
   item's description — has its control characters stripped, so a repository
   cannot repaint the question it is being asked about. That prompt is the whole
-  control. Credentials stay with Git: capshelf shells out to `git clone` and
-  inherits your credential helper, reads no token, calls no `gh`, and stores
-  nothing. A URL that carries its own credential is refused rather than cloned,
+  control. Credentials stay with Git: for a remote item, capshelf shells out
+  to `git clone` and inherits your credential helper, reads no token, calls no
+  `gh`, and stores nothing. A URL that carries its own credential is refused rather than cloned,
   because `git clone` would write it into the cache clone's `.git/config`.
 - **A plugin's commands get a consent question, not a review.** A plugin can
   run hooks, MCP servers, background monitors, and LSP servers with no
@@ -348,8 +374,8 @@ Concretely, for a team or org data repo:
    does not prevent or sandbox execution; teams requiring exact executable
    provenance should disallow that marker in review. Consider a stricter
    reviewer set (e.g. CODEOWNERS) for those paths than for `skills/*`.
-3. **Gate project PRs in CI** with `capshelf status --strict` against a
-   fresh clone of the declared upstream. This blocks unreconciled drift,
+3. **Gate project PRs in CI** with `capshelf status --strict`, which clones
+   the declared upstream. This blocks unreconciled drift,
    locks pinning unpushed or orphaned data-repo commits (reported as
    `missing_source_commit`), and stale pins; any of these fails the gate
    with exit code 4.
@@ -366,10 +392,11 @@ Concretely, for a team or org data repo:
    deliberately does not fail on it — it is advisory, not a drift state.
    Marking a project trusted in Codex is the moment shared codex/MCP
    fragments become live — do it consciously.
-6. **Keep `promote` flowing through review.** `promote` only commits
-   locally; teams that require review should branch in the data repo clone
-   before promoting, then push the branch and open a normal PR. Capshelf
-   never pushes for you, so the review path cannot be bypassed by the tool.
+6. **Keep `promote` flowing through review.** The promote mode is a setting
+   of each user on each machine, so capshelf cannot enforce `pr` for a team.
+   Branch protection on the data repo is the control: a direct push to a
+   protected branch fails, and the error names `capshelf config promote-mode
+   pr`.
 
 ## Reporting vulnerabilities in capshelf
 

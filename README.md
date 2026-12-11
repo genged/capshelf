@@ -18,7 +18,7 @@ Keep your skills, subagents, settings, and MCP servers in one Git repo. Each
 project pins the version it uses. An edit in one project changes no other
 project until that project runs `capshelf update`.
 
-**No account. No hosted service. Capshelf never pushes.**
+**No account. No hosted service. Nothing leaves your machine until you say yes.**
 
 As you add projects, you add copies of the same skills, settings, and MCP
 servers. Copy them by hand and every project drifts out of date. Symlink the
@@ -31,7 +31,7 @@ diff and no local variant.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/diagram-flow-dark.svg">
     <img src="docs/diagram-flow-light.svg" width="900"
-      alt="One Git data repo holds shared skills, Pi extensions, subagents, and config fragments. The project my-app adds an item, edits it, and promotes the edit back to the data repo, which commits locally and never pushes. The project other-app still holds the version it pinned; capshelf status reports that a newer version exists, and no file there changes until someone runs capshelf update." />
+      alt="One Git data repo holds shared skills, Pi extensions, subagents, and config fragments. The project my-app adds an item, edits it, and promotes the edit back to the data repo, which pushes only after the user says yes. The project other-app still holds the version it pinned; capshelf status reports that a newer version exists, and no file there changes until someone runs capshelf update." />
   </picture>
 </p>
 
@@ -80,8 +80,8 @@ $ capshelf status security-review
 
 ## Try it in two minutes
 
-This trial creates a local data repo with no remote. It changes only the
-project you run it in.
+This trial creates a data repo on this machine, in a folder that capshelf
+owns. It changes only the project you run it in.
 
 ```bash
 brew trust --formula genged/tap/capshelf
@@ -109,15 +109,15 @@ printf -- '---\nname: hello\ndescription: Smoke test.\n---\n\nReply with "capshe
 Then create the data repo and connect the project:
 
 ```bash
-DATA=~/agent-config    # a folder you choose and can see
-git init "$DATA"
-git -C "$DATA" commit --allow-empty -m "initialize shared agent config"
-
 cd ~/code/my-app
-capshelf init --data "$DATA" --no-upstream
+capshelf init --new local
 capshelf share       # mark the skills this project already has, then press enter
 capshelf status
 ```
+
+`init --new local` makes a bare repo under
+`~/.local/share/capshelf/repos/` and the first commit in it. `share` shows
+the change and asks before it pushes it there.
 
 `capshelf share` with no argument opens a picker, so it needs an interactive
 terminal. In a script, name the item: `capshelf share skills/<name> --to
@@ -134,7 +134,7 @@ $ capshelf status
 project/
   ✓   system/skills/capshelf                  57e5655fc9a5  up-to-date
 
-local/  (from ~/agent-config)
+local/  (from ~/.local/share/capshelf/data/local/agent-config-3f9c2b1d)
   ✓   data/skills/hello                       43367a9f1c30  up-to-date
 
 context/  (always loaded, estimated at 4 characters per token)
@@ -146,9 +146,9 @@ The picker shares a skill in local scope. The skill is on the shelf, but the
 project's committed lock does not list it. To make it a team item, run
 `capshelf move skills/<name> --to project`.
 
-Now run `capshelf init --data "$DATA" --no-upstream` in a second
-project, then `capshelf add`. The picker shows the skills that the first
-project shared.
+In a second project, run `capshelf init --data` with the `file://` URL
+that the first `init` printed, then `capshelf add`. The picker shows the
+skills that the first project shared.
 
 For a data repo that your team pushes to, see
 [Install and set up](#install-and-set-up).
@@ -221,15 +221,17 @@ A team shares one data repo on its Git host. A change to a shared item goes
 through the same review as code:
 
 ```bash
-# Alice, in ~/code/billing
+# Alice, in ~/code/billing: push a branch and open a pull request
 capshelf promote security-review -m "add SQLi checklist"
-git -C "$(capshelf data path)" push   # or open a pull request
 
-# Bob, in ~/code/checkout
-capshelf data sync                   # fetch and fast-forward the data repo
-capshelf status
+# after the merge, Alice and Bob each run:
 capshelf update security-review
 ```
+
+`promote` shows the change and asks before it pushes. In a team, it pushes
+`propose/skills-security-review` and opens a pull request with `gh`. The
+lock stays on `main` until the merge, so a rejected proposal leaves nothing
+behind. `update` fetches first.
 
 `promote` refuses when the data repo holds a newer version than the one the
 project pinned, so it does not overwrite a teammate's change by accident. To
@@ -367,12 +369,13 @@ newer on your `PATH`.
 
 ## What Capshelf never does
 
-- It never pushes. Sharing upstream is a separate `git push` in the data repo.
-- It never syncs the data repo in the background. These commands reach the
-  network: `init` when it clones a data repo, `data sync`, the fetch at the
-  start of `update`, `self-update`, `add <url>`, and
-  `status --check-upstream`. `capshelf ui` makes no
-  outbound connection. One exception: an interactive Homebrew install runs
+- It never pushes without asking. `promote`, `share`, and the `marketplace`
+  commands show the change first. A script must pass `--yes`.
+- It never syncs the data repo in the background. A command fetches only
+  for a reason that the docs name: `update` and `add` fetch first, `apply` and
+  `status` fetch a pinned commit that the clone does not have, and a push
+  fetches first. `self-update`, `add <url>`, and `status --check-upstream`
+  also reach the network. `capshelf ui` makes no outbound connection. One exception: an interactive Homebrew install runs
   `brew outdated` to offer an update. Homebrew can update its own data over
   the network first. A successful check is cached for 24 hours. A failed
   check runs again on the next command. Set `CAPSHELF_NO_SELF_UPDATE=1` to
@@ -461,38 +464,29 @@ Homebrew installs. Set `CAPSHELF_NO_SELF_UPDATE=1` to disable them.
 ### 2. Create the data repo
 
 The data repo is a second Git repo, separate from every project that uses it.
-Create it once. Every project you connect later reads from it. In the
-commands, replace `YOUR_ACCOUNT` with your account or organization.
+Create it once. Every project you connect later reads from it.
 
-Put the data repo in a folder that you can see. In a container or a sandbox,
-`~` is often a folder that is not on your machine.
-
-```bash
-DATA=~/code/agent-config    # a folder you choose and can see
-mkdir -p "$DATA"
-cd "$DATA"
-git init
-git remote add origin https://github.com/YOUR_ACCOUNT/agent-config
-git commit --allow-empty -m "initialize shared agent config"
-```
-
-`init` reads `origin` and
-records it as `dataRepoUpstream`, so later clones find the same source. Point
-it at a repo you can push to. For a local sandbox with no remote, add
-`--no-upstream` to the `init` command in the next step.
+Create an empty private repository on GitHub, for example `agent-config`.
+With `gh` installed, `capshelf init --new github` in the next step creates it
+for you. For a repo on this machine only, use `capshelf init --new local`.
 
 ### 3. Connect a project
 
-Bind the project, then look at the shelf:
+Connect the project, then look at the shelf. Replace `YOUR_ACCOUNT` with your
+account or organization:
 
 ```bash
 cd ~/code/my-app
-capshelf init --data "$DATA"
+capshelf init --data https://github.com/YOUR_ACCOUNT/agent-config
 capshelf ls
 ```
 
+`init` clones the repository into a folder that capshelf owns and records
+its URL as `dataRepoUpstream`, so later clones find the same source. For an
+empty repository, it asks before it makes the first commit.
+
 A new shelf is empty. Move a skill that this project already has into the
-data repo. Capshelf commits it there and tracks it here:
+data repo. Capshelf shows the change and asks before it pushes:
 
 ```bash
 capshelf share skills/security-review --to project \
@@ -531,8 +525,8 @@ After step 3 you have both. A data repo holds items at the top level. A
 project holds `.capshelf/` pins and the installed copies:
 
 ```text
-~/code/agent-config/                 the data repo
-  skills/security-review/SKILL.md
+~/.local/share/capshelf/data/github.com/YOUR_ACCOUNT/agent-config/
+  skills/security-review/SKILL.md    capshelf's clone of the data repo
   mcp/github/claude.json
 
 ~/code/my-app/                       a project that uses it
@@ -540,21 +534,24 @@ project holds `.capshelf/` pins and the installed copies:
   .agents/skills/security-review/    installed copy
 ```
 
-Capshelf accepts a project's own path as `--data` and reports success. That
-makes the project its own shelf, private to itself. Keep the two separate.
+You never edit files in capshelf's clone. You edit in the project, and
+`promote` sends the change back.
 
 One data repo serves many projects. You can keep more than one, for example
-a work shelf and a personal shelf. Bind each project to the one it needs.
+a work shelf and a personal shelf. Connect each project to the one it needs.
 
 ### Join a data repo that already has items
 
-If your team already has one, skip step 2 and bind to your clone of it:
+If your team already has one, skip step 2 and connect to its URL:
 
 ```bash
 cd ~/code/my-app
-capshelf init --data <path-to-your-clone>
+capshelf init --data <data-repo-url>
 capshelf status
 ```
+
+A project that a teammate already connected needs no `init`. After
+`git clone`, run `capshelf apply`. It clones the data repo itself.
 
 `init` ends by showing you the shelf. Type to filter it, press `tab` to mark
 each item you want, and press `enter` to install them. Press `esc` to skip.
@@ -657,9 +654,8 @@ your `PATH` for the terminal cells.
 
 This repository holds code only. Shared items live in a separate data repo.
 The smoke targets in the `Makefile` each create a temporary data repo, so the
-tests do not depend on a local fixture. For daily development, set
-`CAPSHELF_HOME` to a test data repo, for example `~/code/capshelf-data`. Then
-`init` does not need `--data` each time.
+tests do not depend on a local fixture. For daily development, run
+`capshelf init --new local` once in a test project.
 
 To record the demo again, run `./docs/demo/setup.sh`, then `vhs
 docs/demo/demo.tape` from the repository root. The setup script builds a

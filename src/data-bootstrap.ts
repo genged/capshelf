@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { basename, dirname, join } from "node:path";
 import { CliError, PreconditionError } from "./errors";
 import {
   cloneRepository,
@@ -74,7 +75,20 @@ export function defaultClonePath(
   const xdg = env.XDG_DATA_HOME;
   const base =
     xdg && xdg.trim().length > 0 ? xdg : join(homedir(), ".local", "share");
-  return join(base, PRODUCT_NAME, "data", ...cloneRelativeSegments(upstream));
+  return join(base, PRODUCT_NAME, "data", ...dataCloneSegments(upstream));
+}
+
+/**
+ * A file:// upstream gets a short name plus a hash of its full path, so a
+ * status line stays readable and two repos with one name do not collide.
+ * Every other upstream mirrors its host and path.
+ */
+function dataCloneSegments(upstream: string): string[] {
+  if (!upstream.startsWith("file://")) return cloneRelativeSegments(upstream);
+  const path = new URL(upstream).pathname.replace(/\/+$/, "");
+  const name = basename(path).replace(/\.git$/, "") || "data";
+  const hash = createHash("sha256").update(upstream).digest("hex").slice(0, 8);
+  return ["local", `${name}-${hash}`];
 }
 
 /**

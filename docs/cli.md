@@ -84,23 +84,79 @@ hash format.
 
 ## Getting started
 
-### A new project
-
 ```
-capshelf init --data ../capshelf-data                # requires a portable origin remote
-capshelf init --claude-only --data ../capshelf-data  # real .claude/ skills only
-capshelf init --data ../capshelf-data --upstream https://github.com/acme/capshelf-data
-capshelf init --data ../capshelf-data --no-upstream  # intentionally local/non-portable
+ TEAM DATA REPO (a host, or a bare repo on disk)
+        ▲ pull request or push      │ fetch
+        │                           ▼
+ CAPSHELF'S CLONE   $XDG_DATA_HOME/capshelf/data/<host>/<path>
+        ▲ promote, share            │ apply, update, add
+        │                           ▼
+ THE PROJECT        you edit here, and only here
 ```
 
-The selected layout is stored in `.capshelf/capshelf.json` as `installMode`. The data
-repo path is stored in gitignored `.capshelf/local.json`. If the data repo has an
-`origin` remote, `init` writes its normalized URL to `dataRepoUpstream` unless
-`--no-upstream` is used; `--upstream <url>` overrides auto-detection only when
-the local clone's `origin` already matches that URL. If capshelf cannot
-determine a portable upstream, `init` fails before writing project state and
-asks you to configure the data repo's `origin` or pass `--no-upstream`
-explicitly.
+Capshelf keeps its own clone of the data repo. The path comes from
+`dataRepoUpstream` in the committed manifest, so every project and every
+command on one machine find the same clone. You never edit files in that
+clone. You edit in the project, and `promote` sends the change back.
+
+### A new data repo
+
+```bash
+capshelf init --new local     # a bare repo on this machine
+capshelf init --new github    # a private GitHub repository, made with gh
+capshelf init --new           # asks where, in a terminal
+```
+
+`init --new local` creates a bare repo at
+`$XDG_DATA_HOME/capshelf/repos/<name>.git` (falling back to
+`~/.local/share`). In a terminal, it shows that path and you can type another
+one. `--repo-dir <path>` sets the path without a question. `--name <name>`
+sets the name, which defaults to `agent-config`. A repo on this machine is the
+only copy of its history, so add the printed path to your backup.
+
+`init --new github` runs `gh repo create` after a question. `--owner
+<owner>` selects the account or organization, and `--public` makes the
+repository public. Without `gh`, create an empty repository on the website
+and use `init --data <url>`.
+
+Capshelf makes the first commit in the new repo and pushes it. Then `init`
+continues as for an existing data repo.
+
+### A data repo that exists
+
+```bash
+capshelf init --data https://github.com/acme/agent-shared
+capshelf init --data git@github.com:acme/agent-shared.git
+capshelf init --data file:///home/ana/agent-config.git
+capshelf init --data https://github.com/acme/agent-shared --data-dir <path>
+```
+
+`init` clones the URL into the owned path, records the normalized URL as
+`dataRepoUpstream`, and installs the bundled system items.
+
+- The owned path is `$XDG_DATA_HOME/capshelf/data/<host>/<owner-path>/<repo>`,
+  derived from the normalized remote identity with credentials and one
+  trailing `.git` stripped. A `file://` URL keeps its `.git`.
+- `--data-dir <path>` overrides the clone destination.
+- `init` prints the absolute clone path. It does not shorten `$HOME` to `~`,
+  because in a container `~` is often a folder that the user cannot see.
+- An empty remote has no commit to pin. `init` asks before it makes the first
+  commit and pushes it. Without a terminal, `--yes` gives that consent.
+- If the clone path already exists, it must be a Git working tree whose
+  `origin` matches the URL. Otherwise `init` fails and names the path.
+- Passing `--upstream` with a remote `--data` URL requires both to normalize
+  to the same identity. A mismatch fails with exit 4 before anything is
+  cloned or written.
+
+Supported forms are full remote URLs: `https://host/owner/repo[.git]`,
+`git@host:owner/repo[.git]`, `ssh://git@host/path/repo[.git]`, and
+`file:///path/to/repo.git`. Shorthand such as `owner/repo` or
+`github:owner/repo` is rejected.
+
+The selected layout is stored in `.capshelf/capshelf.json` as `installMode`.
+`--claude-only` installs directly under `.claude/` without `.agents` symlinks.
+`--mode pr|direct` sets the promote mode on this machine. See Publishing
+changes.
 
 When `init` finishes, it offers the shelf in the interactive picker described
 under The picker. The offer runs after every file is written, so cancelling it
@@ -114,96 +170,122 @@ continues. `init --json` never prompts.
 to pick more items instead.
 
 A project is initialized on the current machine once `.capshelf/local.json`
-exists. Re-running `init` in that state is refused with exit 3 before Capshelf
-processes a replacement data repo, clones anything, reinstalls system items, or
-rewrites metadata. Use `capshelf data bind`, `capshelf data upstream`, and
-`capshelf update` for those explicit lifecycle changes. Changing the install
-mode of an existing project is not an `init` operation and currently has no
+exists. Re-running `init` in that state is refused with exit 3 before capshelf
+clones anything, reinstalls system items, or rewrites metadata. Changing the
+install mode of an existing project is not an `init` operation and has no
 automatic migration command.
 
 ### A cloned project
 
-A project cloned from Git already carries `.capshelf/capshelf.json` but not the
-gitignored `.capshelf/local.json`, so it has no binding on this machine. Plain
-`init` supplies one:
+A project cloned from Git already carries `.capshelf/capshelf.json` with
+`dataRepoUpstream`. It needs no `init`:
 
 ```bash
-capshelf init
+git clone git@github.com:acme/billing-api.git && cd billing-api
 capshelf apply
 ```
 
-When the manifest declares `dataRepoUpstream`, Capshelf clones or reuses that
-upstream at the same default clone path `init --data <remote-url>` uses, writes
-`.capshelf/local.json`, and installs bundled system items. `apply` afterwards
-materializes the project's locked data items.
+Every command that needs the data repo clones the upstream into the owned
+path when no clone is there. When the project commits its installed files,
+`git clone` already brought them, and `apply` only checks them. Plain `init`
+still works on a cloned project: it clones or reuses the owned clone, writes
+`.capshelf/local.json`, and installs the bundled system items.
 
-If you already cloned the data repo somewhere else, bind that local clone
-with `capshelf data bind <path>` instead — see Changing the binding.
+A clone that fails leaves the project with no usable data repo. The command
+exits 6, names the upstream, prints Git's error, and ends with `retry with:
+capshelf apply`.
 
-### Cloning from a remote URL
+If the manifest has no `dataRepoUpstream`, capshelf cannot know which data
+repo to clone. Ask a maintainer for the URL, then record it with
+`capshelf data upstream <url>`.
 
-`init --data` also accepts a remote data repo URL:
+### The capshelf-owned clone
 
+The clone at the owned path belongs to capshelf. Its main worktree moves only
+by fast-forward. Every write happens in a separate worktree. A change in the
+main worktree that no command made stops `promote`, `share`, and
+`marketplace` with exit 3. The error names the changed paths.
+
+| Command | Network use |
+|---|---|
+| `update`, `add` | Fetch and fast-forward first. A failure is a warning, and the command uses the local copy |
+| `apply`, `status` | Clone when the clone is missing. Fetch only when the lock pins a commit the clone does not have. The lock never changes |
+| `promote`, `share`, `marketplace` | Fetch first, then push. A failed fetch stops the command |
+
+`apply --offline` and `status --offline` turn off the clone and the fetch.
+`update --offline` skips its fetch. `capshelf ui` never fetches.
+
+One file lock, `.git/capshelf.lock` in the clone, serializes fetch,
+fast-forward, worktree, and push. Two projects can share the clone at the
+same time. A command waits up to 60 seconds, and a lock from a process that no
+longer runs is removed.
+
+A clone that `init --data <url>` made before this release is at the owned
+path already. It joins this model without a migration.
+
+### Moving a data repo
+
+```bash
+capshelf data upstream https://github.com/ana/agent-config
 ```
-capshelf init --data https://github.com/genged/agent-shared
-capshelf init --data git@github.com:genged/agent-shared.git
-capshelf init --data https://github.com/genged/agent-shared --data-dir <path>
+
+`data upstream <url>` records a new `dataRepoUpstream`. When the old upstream
+is a `file://` repo on this machine, it also pushes every branch and every tag
+to the new URL after a question, clones the new URL into its owned path, and
+keeps the promote mode. `--yes` gives the consent without a terminal. A hosted
+upstream does not move: the command only records the new URL.
+
+### Migrating from a data repo path
+
+```bash
+capshelf data migrate [--yes] [--json]
 ```
 
-A remote URL is bootstrap input, not the runtime data repo. Capshelf clones it
-once into a predictable local path, then continues exactly as if that local
-clone had been passed to `--data`:
+`data migrate` moves a project from a clone that you chose, through
+`.capshelf/local.json` or `$CAPSHELF_HOME`, to the owned clone.
 
-- Default clone path: `$XDG_DATA_HOME/capshelf/data/<host>/<owner-path>/<repo>`
-  (falling back to `~/.local/share`), derived from the normalized remote
-  identity with credentials and one trailing `.git` stripped.
-- `--data-dir <path>` overrides the clone destination.
-- `init` prints the absolute clone path. It does not shorten `$HOME` to `~`,
-  because in a container `~` is often a folder that the user cannot see.
-- The clone path is written to gitignored `.capshelf/local.json` and the
-  normalized remote identity to `dataRepoUpstream` in `.capshelf/capshelf.json`.
-- `file://` URLs are accepted as bootstrap input only with `--no-upstream`
-  (useful for local mirrors and testing). They are never recorded as
-  `dataRepoUpstream`: a machine-local path is not a portable upstream, and
-  `data upstream` rejects `file://` URLs.
-- Passing `--upstream` alongside a remote `--data` URL requires both to
-  normalize to the same identity; a mismatch fails with exit 4 before
-  anything is cloned or written.
-- If the clone path already exists, it must be a git working tree whose
-  `origin` matches the URL; otherwise `init` fails and asks for an explicit
-  local path.
-- Capshelf never fetches or pulls the clone during later commands, and
-  `promote` still commits locally only.
+1. The upstream comes from the manifest, or from the old clone's `origin`. An
+   old clone with no remote is copied to a bare repo under
+   `$XDG_DATA_HOME/capshelf/repos/`, after a question.
+2. A lock entry can pin a commit that no remote branch contains: the old
+   `promote` committed without a push. The command pushes the old clone's
+   `HEAD` to `propose/migrate-<date>`, after a question. Open a pull request
+   from that branch, and run `capshelf update` after the merge.
+3. The command clones the upstream into the owned path and binds the project
+   to it.
 
-Supported forms are full remote URLs: `https://host/owner/repo[.git]`,
-`git@host:owner/repo[.git]`, and `ssh://git@host/path/repo[.git]`. Shorthand
-such as `owner/repo` or `github:owner/repo` is rejected. `data bind` stays a
-local-path binding command; pass remote URLs only to `init --data`.
+The old clone stays where it is. The project no longer uses it.
 
-### Changing the binding
+### Deprecated: a data repo path that you choose
+
+These ways to bind a clone still work in this release. Each prints a warning
+without `--json`. The next release removes them.
+
+| Deprecated | Replacement |
+|---|---|
+| `data bind <path>`, `set-data <path>` | The owned clone, or `data migrate` |
+| `--data <path>` on any command | The owned clone. Tests and scripts may still pass it |
+| `$CAPSHELF_HOME` | The owned clone |
+| `init --no-upstream` | `init --new local` |
+| `data sync`, `sync-data` | `update`, which fetches first |
+
+A recorded binding keeps the old behavior: `promote` commits on the clone's
+current branch and never pushes, and `get-path` returns the source file in
+the data repo for fragments and subagents.
 
 `data bind` checks that the path is the root of a Git worktree. It checks
 the clone's `origin` against `dataRepoUpstream` when that field is present.
 It verifies that the clone contains the data lock entries in the project
-lock. It verifies the same for the entries in the local lock. A missing
-entry stops the command before it writes anything. Then the command writes
-`.capshelf/local.json`. It also ensures that `.capshelf/.gitignore`
-contains that file.
+lock and in the local lock. A missing entry stops the command before it
+writes anything. Then the command writes `.capshelf/local.json` and ensures
+that `.capshelf/.gitignore` contains that file. Nested directories inside a
+worktree are not valid bindings. `data bind` accepts only local paths.
 
-Nested directories inside a worktree are not valid bindings. Paths that
-contain `..` or symlinked parent components are accepted only when their
-canonical path is the worktree root.
+A recorded binding whose clone is gone falls back to the owned clone of the
+declared upstream.
 
-`data bind` accepts only local paths. A remote data repo URL fails with
-exit 3. The error points at `capshelf init --data <remote-url>` for new
-projects. For existing projects, it points at a manual `git clone` plus
-`data bind <path>`.
-
-`data upstream <url>` adds or changes the committed upstream URL, normalized
-before writing; unsupported URL shapes are rejected. Both subcommands
-support `--json`: `data bind --json` prints `{ project, dataRepo }` with the
-resolved absolute path, and `data upstream --json` prints
-`{ project, dataRepoUpstream }` with the normalized URL.
+`data upstream --json` prints `{ project, dataRepoUpstream }`, plus `moved`
+when the history moved. `data bind --json` prints `{ project, dataRepo }`.
 
 ### Legacy manifests
 
@@ -234,23 +316,25 @@ registered.
 
 | verb | purpose | availability |
 |---|---|---|
-| `init` | scaffold a new project or onboard a fresh clone without a local binding (manifest + lock, bundled system items, data repo), then offer the shelf in the interactive picker; registers the project for `capshelf ui`; refuses an already initialized machine; `--no-pick` skips the offer | implemented |
-| `data bind <path>` | bind this machine to the project's data repo clone via `.capshelf/local.json` (alias: `set-data`) | implemented |
-| `data upstream <url>` | write the committed `dataRepoUpstream` URL in `.capshelf/capshelf.json` (alias: `set-upstream`) | implemented |
+| `init` | scaffold a new project or onboard a fresh clone (manifest + lock, bundled system items, data repo), then offer the shelf in the interactive picker; `--new local\|github` creates the data repo; `--data <url>` clones an existing one into the capshelf-owned path; `--mode pr\|direct` sets the promote mode on this machine; registers the project for `capshelf ui`; refuses an already initialized machine; `--no-pick` skips the offer | implemented |
+| `data bind <path>` | deprecated: bind this machine to a data repo clone that you chose, via `.capshelf/local.json` (alias: `set-data`) | deprecated |
+| `data upstream <url>` | write the committed `dataRepoUpstream` URL in `.capshelf/capshelf.json`; a `file://` data repo on this machine moves to the new URL with its history after consent (alias: `set-upstream`) | implemented |
+| `data migrate` | move this project from a data repo path that you chose to the capshelf-owned clone; pushes promotes that were never pushed to `propose/migrate-<date>` after consent | implemented |
+| `config promote-mode [pr\|direct]` | show or set how `promote`, `share`, and `marketplace` publish for this project's data repo, for this user on this machine | implemented |
 | `data path` | print the resolved local data repo path; `--json` includes the path and the normalized upstream (`null` when absent) (alias: `data-path`) | implemented |
-| `data sync` | explicitly fetch the bound data repo's `origin` and fast-forward the current branch when provably safe; one of six network operations, with the clone `init` performs for an upstream URL, the fetch at the start of `update`, `self-update`, `add <url>`, and `status --check-upstream` (alias: `sync-data`) | implemented |
+| `data sync` | deprecated: fetch the data repo's `origin` and fast-forward the current branch when provably safe; `update` fetches first instead (alias: `sync-data`) | deprecated |
 | `ls` | list items in master plus user-level runtime skills by default, in this project (`--here`), or user-level runtime skills only (`--user`); master/project listings show descriptions and `#tags` from item metadata; `--tag` filters master/project listings; appends a `bundles/` section for data-repo bundles | implemented |
 | `show <item>` | print metadata + content for one item, including relations and current/locked declared needs, plus runtime target coverage for MCP and subagents; `--target` narrows to one runtime | implemented |
 | `search <query...>` | search available items (data repo + system) and bundles by name, tags, description, and content; supports `--kind` and `--json`; zero matches exit 0 | implemented |
 | `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a `context/` section estimates the skill listing and counts the MCP servers that each runtime loads (see Always-loaded context); a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches every tracked remote repository and reports which remote items moved | implemented |
 | `add [item]` | install a new item from the bound data repo, materializing exactly what the pin contains; with no item, opens the interactive picker (see The picker); MCP and subagent installs report per-runtime target coverage; an already-installed standalone item is a byte- and lock-stable no-op; `--local` installs a clone-local copy item; `--yes` authorizes collateral fragment-output loss for a new fragment, standalone or expanded from a bundle; a ref whose first segment is not an item kind is refused with exit 3 and the supported kinds, because `owner/repo` shorthand is shaped exactly like `kind/name`; a repository URL instead of a ref installs a skill or a whole plugin from outside the shelf, with `--as`, `--ref`, `--path`, `--plugin`, and `--list`. A plugin that runs a hook or an MCP server, or has an `unknown` entry, asks for consent, and `--yes` gives it | implemented |
 | `rm <item>` | remove a locked data item and report every output it reconciled; clean reproducible content is prompt-free, while local edits, modes, extra paths, subagent drift, and fragment comment loss require consent or `--yes` | implemented |
-| `get-path <item>` | print the editable path. It finds the item in project or local scope. It refuses an item that both locks hold. Subagents and MCP support `--target`, while `--output` returns the corresponding runtime output. `--json` adds `scope` (`project` or `local`) | implemented |
+| `get-path <item>` | print the editable path. It finds the item in project or local scope. It refuses an item that both locks hold. With the capshelf-owned clone, a fragment or subagent prints its runtime output file, and `--source` prints the source file in the data repo. Subagents and MCP support `--target`, while `--output` returns the corresponding runtime output. `--json` adds `scope` (`project` or `local`) | implemented |
 | `apply [<item>]` | reconcile project and local files with lockfiles after a full-set destructive preflight; a failing fragment target aborts every write, while an unresolvable copy or subagent item is reported and the rest still converge (exit 1); supports `--local`, `--dry-run`, and `--yes` | implemented |
-| `update [<item>...]` | fetch the data repo, install newer content, and keep local edits. An edited item with a newer version asks to merge in a terminal. Otherwise it is held. Needs-only changes do not reinstall unchanged content. `--merge` reconciles one explicit skill, plugin, or Pi extension. `--discard-local` replaces local edits. `--offline` skips the fetch. `--local` selects clone-local scope. Supports `--dry-run` | implemented |
-| `share [item]` | adopt a not-yet-shared on-disk item into the data repo and report the new item's runtime target coverage; subagents scan both runtime outputs by default and require `--target` with `--from`; with no item, opens the interactive picker over unmanaged config values and untracked skills, Pi extensions, and subagents (see The picker); pick-based fragment shares print and report the equivalent non-interactive command; `--adopt` takes ownership of a skill installed from a repository URL or by skills.sh, or of a plugin installed from a repository URL. `--yes` gives consent for a plugin that `--to project` commits | implemented |
+| `update [<item>...]` | fetch the data repo, install newer content, and keep local edits. An edited item with a newer version asks to merge in a terminal. Otherwise it is held. Needs-only changes do not reinstall unchanged content. `--merge` reconciles one explicit skill, plugin, or Pi extension. `--discard-local` replaces local edits. `--offline` skips the fetch. An edit that equals this machine's proposal branch is replaced without a question when the default branch changed the item. `--local` selects clone-local scope. Supports `--dry-run` | implemented |
+| `share [item]` | adopt a not-yet-shared on-disk item into the data repo and report the new item's runtime target coverage; subagents scan both runtime outputs by default and require `--target` with `--from`; with no item, opens the interactive picker over unmanaged config values and untracked skills, Pi extensions, and subagents (see The picker); pick-based fragment shares print and report the equivalent non-interactive command; `--adopt` takes ownership of a skill installed from a repository URL or by skills.sh, or of a plugin installed from a repository URL. `--yes` gives consent for a plugin that `--to project` commits, and for the push from the capshelf-owned clone. With the owned clone, `share` publishes like `promote`; in pr mode the project tracks the item only after the merge and `add` | implemented |
 | `move <item> --to <scope>` | move an already-tracked data item between local and project scope without changing data-repo content. `--yes` gives consent for a plugin that `--to project` commits | implemented |
-| `promote [item]` | Push edits for a tracked data item to the data repo. Fragments promote canonical source files. `--local` selects clone-local copy items. `--stale-ok` permits an intentional overwrite. With no item, the command opens the tracked-item picker. See The picker. | implemented |
+| `promote [item]` | Send the edits of a tracked data item to the data repo. With the capshelf-owned clone, it pushes a proposal branch and opens a pull request, or pushes the default branch in direct mode, after consent (`--yes`). A fragment's edits come from the project's output file; `--pick <path>` adds a project-only value. `--local` selects clone-local copy items. `--stale-ok` permits an intentional overwrite. With no item, the command opens the tracked-item picker. See Publishing changes and The picker. | implemented |
 | `keep-local <item>` | mark drifted copy-item content as intentional divergence; supports project and clone-local skills/Pi extensions, and rejects fragments; `--unset` is the only thing that clears the marker, and `promote` refuses a marked item | implemented |
 | `revert <item>` | restore one locked version; the lock is never rewritten, so a keep-local marker survives; discarding local state requires consent or `--yes`; supports `--local` | implemented |
 | `lock migrate` | convert this project's lock files to version 5 in one transaction; supports `--dry-run`, `--repin`, `--remove-item`, `--yes`, and `--json` | implemented |
@@ -268,19 +352,23 @@ there is no separate `bundle` verb family. See Bundles below.
 
 ## Common flags
 
-- `--data <path>` — global override for the data repo (otherwise resolved from `.capshelf/local.json`, then `$CAPSHELF_HOME`, then fail)
+- `--data <path>`: deprecated global override for the data repo. Resolution order: `--data`, `.capshelf/local.json`, `$CAPSHELF_HOME`, then the capshelf-owned clone of `dataRepoUpstream`
 - `--json` — per-command structured output where supported
 - `--dry-run` — supported by `apply`, `update`, and `marketplace sync`; previews planned writes and destructive-change records without changing state
 - `--yes`: supported by `add`, `apply`, `update`, `rm`, `revert`, `move`,
-  `share`, `marketplace sync`, and `self-update`. It authorizes only the
-  destructive changes that preflight lists, and the plugin consent points. It
-  never bypasses path safety, source cleanliness, fragment collisions, stale
-  promotion, or transaction checks.
+  `share`, `promote`, `init`, `data migrate`, `data upstream`, the
+  `marketplace` mutations, and `self-update`. It authorizes only the
+  destructive changes that preflight lists, the plugin consent points, and
+  the pushes and copies that a question names. It never bypasses path safety,
+  source cleanliness, fragment collisions, stale promotion, or transaction
+  checks.
+- `--offline`: supported by `apply`, `status`, and `update`. The command does
+  not clone or fetch the data repo.
 - `--as`, `--ref`, `--path`, `--plugin`, `--list` — supported by `add`, and only when its
   argument is a repository URL. Each one is refused with exit 3 on a shelf item
   ref, because it would otherwise read as accepted and be ignored.
-- `--check-upstream`: supported by `status`. It is one of the six network
-  operations. The full list is in [`docs/security.md`](security.md).
+- `--check-upstream`: supported by `status`. It is a network operation. The
+  full list is in [`docs/security.md`](security.md).
 - `--adopt`: supported by `share`. It takes ownership of one installed skill
   or plugin from its previous owner.
 - `--user` — supported by `ls` and `status`; narrows output to user-level
@@ -316,7 +404,9 @@ The core agent-driven flow. Works on data items only — system items are read-o
    capshelf revert security-review     # uses sourceCommit + git show to restore
 ```
 
-After a promoted commit, `promote` prints where the commit landed:
+With the capshelf-owned clone, `promote` pushes after a question. See
+Publishing changes. With a recorded binding (deprecated), `promote` commits
+in that clone and prints where the commit landed:
 
 ```text
 committed to local data repo:
@@ -334,8 +424,8 @@ to share upstream:
 The `committed to local data repo:` line abbreviates `$HOME` to `~`. The
 `cd` line is a command to paste, so it prints the absolute path and
 single-quotes it when the path holds a character the shell would interpret.
-Capshelf never pushes implicitly. `promote --json` includes the resolved
-`dataRepo` path and a `dataRepoHasOrigin` boolean.
+With a recorded binding, capshelf never pushes. `promote --json` includes
+the resolved `dataRepo` path and a `dataRepoHasOrigin` boolean.
 
 Copy-item promotion fails before changing the data repo when the installed
 snapshot omits its required regular entrypoint (`SKILL.md` for a skill or
@@ -346,6 +436,120 @@ ignore rule, its file, and its line. Capshelf also rechecks the
 installed snapshot and copied content before committing; a concurrent edit
 aborts and restores the canonical data-repo path and Git index.
 Executable-mode-only edits count as local drift and are promotable changes.
+
+## Publishing changes
+
+With the capshelf-owned clone, `promote`, `share`, and the `marketplace`
+commands publish a change in the same way:
+
+1. Lock the clone, fetch, and fast-forward the default branch.
+2. Make the commit in a separate worktree at the tip of the default branch.
+3. Print `git diff --stat` of the change and ask before the push.
+4. Push, as the promote mode says.
+
+Nothing is pushed without consent. A terminal answers the question.
+Without a terminal, or with `--json`, only `--yes` gives consent, and the
+command otherwise exits 3 and pushes nothing.
+
+### Promote modes
+
+| Mode | What a promote does | Lock |
+|---|---|---|
+| `pr` | Pushes `propose/<kind>-<name>` and opens a pull request with `gh` | Stays on the default branch |
+| `direct` | Pushes the default branch | Moves to the new commit |
+
+The mode is a setting of one user on one machine, keyed by the upstream URL.
+It is stored in `$XDG_CONFIG_HOME/capshelf/config.json` (falling back to
+`~/.config`), outside every project. A `file://` upstream defaults to
+`direct`, because nobody reviews a repo on disk. Every other upstream defaults
+to `pr`.
+
+```bash
+capshelf config promote-mode          # show the mode for this project's data repo
+capshelf config promote-mode direct   # change it
+```
+
+Branch protection on the remote, not capshelf, is what enforces review for a
+team. A push that the remote refuses in direct mode stops with exit 3 and
+names `capshelf config promote-mode pr`. Nothing is committed on the default
+branch of the clone.
+
+### A proposal
+
+```
+ edit in the project
+        │
+ capshelf promote x  ──►  propose/<kind>-<name> pushed, pull request opened
+        │                  the project keeps the edit, the lock stays on main
+        │                  status: "proposed on propose/<kind>-<name>"
+        │
+        ├── merged    capshelf update x   takes the default branch, also when
+        │                                 the review changed the content,
+        │                                 and deletes the local branch
+        └── rejected  capshelf revert x   restores the pinned version and
+                                          deletes the local branch
+                      or keep-local x     keeps the edit in this project
+                                          (skills, plugins, Pi extensions)
+```
+
+- The branch starts at the default branch. A second promote of the same item
+  adds a commit to the same branch. When the default branch moved, the new
+  commit has it as a second parent, so the pull request diff stays the
+  proposed change only.
+- A branch with commits that this machine did not push, such as a reviewer's
+  suggestion, stops the promote with exit 3. Review them in the pull request.
+- `update` replaces a local edit without a question when the edit equals this
+  machine's proposal branch and the default branch changed the item. The
+  edit is not lost: it is on the branch.
+- `update` and `add` delete the local proposal branch when the remote branch
+  is gone, when the default branch contains the branch, or when the default
+  branch holds the same item content.
+- `gh` opens the pull request for a `github.com` upstream. When `gh` is
+  missing or fails, the output prints the `pull/new/<branch>` URL. For other
+  hosts, open the pull request from the printed branch name. Forks are not
+  supported: you need push access to the data repo.
+
+`promote --json` adds a `push` object: `mode`, `branch`, `commit`, and for pr
+mode `pullRequest` with `url` and `state`. The `action` is `proposed` in pr
+mode.
+
+### share in pr mode
+
+A new item has no lock entry until its pull request is merged. In pr mode,
+`share` pushes the item to `propose/<kind>-<name>` and then restores the
+project's `.capshelf` files, so the lock never pins an unmerged commit. The
+installed files stay. After the merge, run `capshelf add <kind>/<name>`. It
+fetches first, and it adopts the installed files when they equal this
+machine's proposal branch, also when the review changed the item. A refused or
+failed push also restores the `.capshelf` files.
+
+### Settings, MCP, and Codex config in the project file
+
+With the owned clone, you edit a fragment in the file that the agent reads:
+`.claude/settings.json`, `.mcp.json`, or `.codex/config.toml`. `get-path
+<fragment>` prints that file. `--source` prints the source file in the data
+repo instead.
+
+`promote <fragment>` finds what you changed. It builds each fragment's values
+at its locked commit and compares them with the file:
+
+| You changed | Owner | promote |
+|---|---|---|
+| A value that one fragment gives | That fragment | Sends the change |
+| A value that one fragment gives, removed | That fragment | Removes it from the fragment |
+| A value that no fragment gives | The project | Keeps it in the project. `--pick <path>` adds it to the fragment |
+| A value that several fragments give | Not clear | Exits 3 and names every fragment |
+
+List order is not a change: lists compare as sets. `--pick` takes a dotted
+path, such as `permissions.deny`, and is repeatable. For a list, it adds the
+entries that no other fragment gives.
+
+`status` names the changed values of a fragment, for example `changed in the
+project: model changed — promote to share, apply to drop`. `apply` rewrites
+the file from the pins, which drops the change.
+
+An edit in the fragment's source file in the data repo still works while it
+exists, and it wins over the project file.
 
 ## Item kinds
 
@@ -546,9 +750,11 @@ non-fragment items.
 For skills, plugins, and Pi extensions, `share` refuses `--from` and
 `--target` with exit 3. It writes nothing.
 
-`promote` commits canonical source files, not generated outputs. For example,
-edit the path from `capshelf get-path mcp/github --target codex`, then run
-`capshelf promote mcp/github -m "update github mcp"`. `keep-local` and local
+`promote` commits canonical source files, not generated outputs. With the
+capshelf-owned clone, `promote` derives the source from your edit to the
+output file. See Settings, MCP, and Codex config in the project file. With a
+recorded binding, edit the path from `capshelf get-path mcp/github --target
+codex`, then run `capshelf promote mcp/github -m "update github mcp"`. `keep-local` and local
 scope are rejected for fragments; put project-only values directly in
 `.claude/settings.json`, `.mcp.json`, or `.codex/config.toml`.
 
@@ -2130,6 +2336,10 @@ failing item and still writes every healthy one, exiting 1.
 
 ## Syncing the data repo
 
+With the capshelf-owned clone, commands fetch for you. See The
+capshelf-owned clone. The rest of this section describes the deprecated
+`data sync`, for a data repo path that you chose.
+
 ```bash
 capshelf data sync [--json]
 ```
@@ -3205,16 +3415,17 @@ fix by one of:
 The other binding errors follow the same shape — the message states the
 facts it read and enumerates the fixes as pasteable commands:
 
-- **Missing binding with a declared upstream** (exit 6) prints the upstream
-  URL and the three steps: clone it, bind the clone, retry.
+- **A failed clone of the declared upstream** (exit 6) prints the upstream
+  URL and Git's error, then `retry with: capshelf apply`. A command that
+  needs the data repo clones the upstream when no clone is there.
 - **Missing binding without a declared upstream** (exit 6) prints the
   `--data`, `.capshelf/local.json`, and `$CAPSHELF_HOME` options, and says
   to ask a maintainer for the URL and declare it as the upstream.
 - **Recorded binding that is missing or not a Git repository** (exit 6)
   names the path, where it was recorded (`.capshelf/local.json` or
   `$CAPSHELF_HOME`), and the cause. It then prints the same fixes. When
-  the path came from `.capshelf/local.json`, the fix for that file is
-  `capshelf set-data <path>`, which keeps the local item lists in the file.
+  the path came from `.capshelf/local.json` and the manifest declares an
+  upstream, capshelf uses the owned clone of that upstream instead.
 - **Upstream mismatch** (exit 4) prints the declared and actual normalized
   URLs and the two fixes: bind a clone of the declared upstream, or change
   the project's declared upstream.
@@ -3229,8 +3440,10 @@ capshelf data bind <path>`.
 the data repo. When it is not (squash/rebase-merged proposal branch, or a
 promote commit that only exists in another clone), the row reports
 `missing_source_commit` and `status --strict` exits 4. Fix by re-pinning:
-`capshelf data sync && capshelf update <item>` (metadata-only when the
-content sha is unchanged), or push/fetch the clone that has the commit. See
+`capshelf update <item>`, which fetches first (metadata-only when the
+content sha is unchanged), or push the clone that has the commit. With the
+capshelf-owned clone, `apply` and `status` also fetch a missing pinned
+commit. See
 [`docs/team-workflow.md`](team-workflow.md) for the team loop, the
 propose-upstream recipe, and the CI gate built on this state.
 

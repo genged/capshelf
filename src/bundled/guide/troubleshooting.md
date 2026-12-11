@@ -1,8 +1,7 @@
 # Troubleshooting
 
-- `no data repo configured` — clone the declared `dataRepoUpstream` if one exists, then `capshelf data bind <path>`, or pass `--data <path>`, or set `$CAPSHELF_HOME`.
-- `capshelf is already initialized for this machine` — use `capshelf data bind
-  <path>`, `capshelf data upstream <url>`, or `capshelf update`; do not delete
+- `no data repo configured`: with a declared `dataRepoUpstream`, capshelf clones it itself. The error then shows Git's clone error, usually network or access. Without one, ask the user for the URL and run `capshelf data upstream <url>`.
+- `capshelf is already initialized for this machine`: use `capshelf data upstream <url>`, `capshelf data migrate`, or `capshelf update`. Do not delete
   `.capshelf/local.json` to route around the state boundary. The one exception
   is a genuinely half-initialized project: `init` refuses while `apply` reports
   `(no items tracked)`. `local.json` is init's last write, so a current
@@ -11,10 +10,12 @@
   leftover system item only when its content matches the running binary
   exactly; otherwise it refuses and names the path, and deleting that directory
   is safe because `init` reinstalls system items from the binary.
-- `could not determine a portable data repo upstream` — configure the data repo's `origin` before `capshelf init`, or pass `--no-upstream` only for an intentionally non-portable local project.
-- `data repo at <path> is bound to the wrong upstream` — `capshelf data bind <correct-clone>` or intentionally change committed state with `capshelf data upstream <url>`.
+- `could not determine a portable data repo upstream`: the deprecated path binding has a clone with no usable `origin`. Use `capshelf init --new local` or `capshelf init --data <url>` instead.
+- `data repo at <path> is bound to the wrong upstream`: the project now names another data repo. Following it is the user's trust decision: `capshelf data migrate` asks. Or change committed state with `capshelf data upstream <url>`.
+- `the capshelf data repo clone has changes that no command made`: someone edited capshelf's own clone. Show the user the named paths. The hint prints the Git commands that drop them.
+- `not pushing ... without consent`: your session has no terminal. Show the user the change, and pass `--yes` only after they agree.
 - `data repo has uncommitted metadata changes: <item>/.capshelf.yml` — commit the sidecar in the data repo; no item content is at risk.
-- `missing_source_commit` in `status` — the locked `sourceCommit` is unreachable in the data repo (unpushed in another clone, or squash-orphaned after a merged proposal). Fix with `capshelf data sync && capshelf update <item>`; if the commit only exists in another clone, push or fetch that clone first.
+- `missing_source_commit` in `status`: the locked `sourceCommit` is unreachable in the data repo (unpushed in another clone, or squash-orphaned after a merged proposal). With the capshelf-owned clone, `status` and `apply` already fetched. Fix a squash-orphaned pin with `capshelf update <item>`. If the commit only exists in another clone from an older capshelf, run `capshelf data migrate` there.
 - `this project's lock is version <n>; <verb> writes lock version 5`: the
   project predates lock version 5. Run `capshelf lock migrate --dry-run`, then
   `capshelf lock migrate`. Never hand-edit the lock's `version` field to route

@@ -36,7 +36,7 @@
 <text x="500" y="128" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#6FBE8B" font-weight="600" text-anchor="middle">capshelf add</text>
 <line x1="620" y1="230" x2="388" y2="230" stroke="#E9993A" stroke-width="2.5" marker-end="url(#ar-orange)"/>
 <text x="500" y="252" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#E9993A" font-weight="600" text-anchor="middle">capshelf promote</text>
-<text x="500" y="271" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#93A29A" text-anchor="middle">commits locally, never pushes</text>
+<text x="500" y="271" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#93A29A" text-anchor="middle">pushes after you say yes</text>
 <line x1="380" y1="400" x2="612" y2="400" stroke="#7D8A93" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ar-grey)"/>
 <text x="500" y="388" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#93A29A" font-weight="600" text-anchor="middle">capshelf status</text>
 <text x="500" y="419" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#93A29A" text-anchor="middle">reports the newer version</text>

@@ -570,4 +570,27 @@ describe("capshelf-owned data repo clone", () => {
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
+  test(
+    "a manifest that names another data repo is refused until data migrate gets consent",
+    async () => {
+      const { m, p } = await setup("pr");
+      const other = await remoteWithSkill();
+      const manifestPath = join(p, ".capshelf", "capshelf.json");
+      const manifest = await file(manifestPath).json();
+      manifest.dataRepoUpstream = other.url;
+      await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+
+      const refused = m.run(p, ["apply"]);
+      expect(refused.exitCode).toBe(4);
+      expect(refused.stderr).toContain("capshelf data migrate");
+      expect(m.run(p, ["data", "migrate"]).exitCode).toBe(3);
+      const migrated = m.run(p, ["data", "migrate", "--yes", "--json"]);
+      expect(migrated.exitCode).toBe(0);
+      const upstream = normalizeRemoteUrl(other.url, { allowFileUrls: true })!;
+      expect(JSON.parse(migrated.stdout).clone).toBe(
+        ownedClonePath(upstream, m.env),
+      );
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
 });

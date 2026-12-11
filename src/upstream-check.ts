@@ -49,10 +49,10 @@ export async function verifyDataRepoUpstream(
         `  ${METADATA_DIR}/${MANIFEST_FILE} declares: ${upstream}\n` +
         `  local clone origin:     ${normalizedOrigin ?? origin.trim()}\n\n` +
         "  fix by one of:\n" +
-        "    - point capshelf at a clone of the declared upstream:\n" +
-        "        capshelf set-data <path-to-correct-clone>\n" +
+        "    - if you trust the declared upstream, use it on this machine:\n" +
+        "        capshelf data migrate\n" +
         `    - change the project's declared upstream (commits to ${METADATA_DIR}/${MANIFEST_FILE}):\n` +
-        "        capshelf set-upstream <new-url>",
+        "        capshelf data upstream <new-url>",
     );
   }
 }

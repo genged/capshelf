@@ -367,6 +367,11 @@ function mergeTarget(world: World): string {
   );
 }
 
+const PUSH_QUESTION_MODELED =
+  "the question before a push is answered with --yes, because the session has no terminal";
+const HOSTED_REMOTE_MODELED =
+  "the GitHub repository is a local bare repository with one commit, so the session never contacts GitHub";
+
 const PICKER_MODELED =
   "the `capshelf share` picker selection is replaced by naming the item; e2e/environments/pty-picker.test.ts covers the picker";
 const EDITOR_MODELED =
@@ -398,11 +403,11 @@ const SCENARIOS: readonly Scenario[] = [
       { match: "capshelf ls --user" },
       { match: "mkdir -p .agents/skills/hello\nprintf" },
       {
-        match: 'git -C "$DATA" commit --allow-empty',
+        match: "capshelf init --new local\ncapshelf share",
         replace: [
           [
             "capshelf share       # mark the skills this project already has, then press enter",
-            "capshelf share skills/hello",
+            "capshelf share skills/hello --yes",
           ],
         ],
       },
@@ -410,27 +415,60 @@ const SCENARIOS: readonly Scenario[] = [
       // depends on HOME. The README leaves it out and says so.
       { match: "$ capshelf status\n", shortened: true },
     ],
-    modeledSteps: [PICKER_MODELED],
+    modeledSteps: [PICKER_MODELED, PUSH_QUESTION_MODELED],
   },
   {
     name: "install and set up",
     property:
-      "steps 2 and 3 of the setup run in order with a GitHub origin that is never contacted",
+      "step 3 of the setup runs in order against a data repo URL, and each share pushes to it",
     setup: async (world) => {
       const project = await world.git.createProject("home/code/my-app");
       await world.git.writeFiles(project, {
         ".agents/skills/security-review/SKILL.md": SECURITY_REVIEW,
       });
+      const remote = await world.git.createBareRemote(
+        "home/remotes/agent-config.git",
+      );
+      const seed = await world.git.createDataRepo({
+        name: "seed-agent-config",
+        origin: remote.url,
+      });
+      expectExit(
+        await world.git.run(seed, ["push", "-q", "origin", "main"]),
+        0,
+      );
     },
     steps: [
       {
         match:
-          "git remote add origin https://github.com/YOUR_ACCOUNT/agent-config",
+          "capshelf init --data https://github.com/YOUR_ACCOUNT/agent-config",
+        replace: [
+          [
+            "capshelf init --data https://github.com/YOUR_ACCOUNT/agent-config",
+            "capshelf init --data file://$HOME/remotes/agent-config.git",
+          ],
+        ],
       },
-      { match: 'capshelf init --data "$DATA"\ncapshelf ls' },
-      { match: "capshelf share skills/security-review --to project" },
-      { match: "cat > .agents/skills/hello/SKILL.md <<'EOF'" },
+      {
+        match: "capshelf share skills/security-review --to project",
+        replace: [
+          [
+            "capshelf share skills/security-review --to project \\",
+            "capshelf share skills/security-review --yes --to project \\",
+          ],
+        ],
+      },
+      {
+        match: "cat > .agents/skills/hello/SKILL.md <<'EOF'",
+        replace: [
+          [
+            'capshelf share skills/hello --to project -m "add hello skill"',
+            'capshelf share skills/hello --yes --to project -m "add hello skill"',
+          ],
+        ],
+      },
     ],
+    modeledSteps: [HOSTED_REMOTE_MODELED, PUSH_QUESTION_MODELED],
   },
   ...[0, 1, 2].map(
     (alternative): Scenario => ({
@@ -484,16 +522,16 @@ const SKIPPED = {
   "make install     # builds dist/capshelf":
     "builds and installs this repository; the e2e lane builds the same binary",
   "capshelf self-update --check": "asks Homebrew over the network",
-  'git -C "$(capshelf data path)" push':
-    "pushes and fetches a hosted data repo; promote.test.ts and divergence.test.ts cover this with a local bare remote",
+  "# Alice, in ~/code/billing: push a branch and open a pull request":
+    "pushes to a hosted data repo and opens a pull request with gh; tests/owned-clone-flow.test.ts covers the loop with a local bare remote",
   "capshelf share skills/my-notes":
     "its lines run in two projects, and the block names the second one only in a comment",
   "capshelf add https://github.com/acme/pdf-skills --list":
     "clones a GitHub repository; remote-skill.test.ts covers this with a local bare remote",
   "capshelf add https://github.com/acme/agent-plugins":
     "clones a GitHub repository; remote-plugin-skill.test.ts covers this with a local bare remote",
-  "capshelf init --data <path-to-your-clone>":
-    "needs a clone of a team data repo; the setup scenario runs init --data on a local one",
+  "capshelf init --data <data-repo-url>":
+    "needs the URL of a team data repo; the setup scenario runs init --data on a local one",
   "bun run src/cli.ts <verb> [args]   # run from source":
     "the repository's own toolchain; make check runs it",
 } satisfies Readonly<Record<string, string>>;
