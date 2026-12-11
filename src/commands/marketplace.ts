@@ -243,12 +243,13 @@ export function registerMarketplace(program: Command): void {
   withMutationOptions(
     marketplace
       .command("init")
+      .description("create a marketplace catalog in the data repo")
       .requiredOption("--target <target>", "claude or codex")
       .requiredOption("--name <name>", "marketplace identifier")
       .requiredOption("--owner <name>", "owner name")
-      .option("--owner-email <email>")
-      .option("--display-name <name>")
-      .option("--description <text>"),
+      .option("--owner-email <email>", "owner email")
+      .option("--display-name <name>", "marketplace display name (Codex only)")
+      .option("--description <text>", "marketplace description (Claude only)"),
   ).action(async (opts: InitOptions, cmd: Command) => {
     const dataRepo = await marketplaceDataRepo(cmd);
     const target = requireTarget(opts.target);
@@ -349,14 +350,27 @@ export function registerMarketplace(program: Command): void {
   withMutationOptions(
     marketplace
       .command("edit")
+      .description("edit marketplace metadata")
       .requiredOption("--target <target>", "claude or codex")
-      .option("--display-name <name>")
-      .option("--clear-display-name")
-      .option("--owner <name>")
-      .option("--owner-email <email>")
-      .option("--clear-owner-email")
-      .option("--description <text>")
-      .option("--clear-description"),
+      .option(
+        "--display-name <name>",
+        "set the marketplace display name (Codex only)",
+      )
+      .option(
+        "--clear-display-name",
+        "remove the marketplace display name (Codex only)",
+      )
+      .option("--owner <name>", "set the owner name")
+      .option("--owner-email <email>", "set the owner email")
+      .option("--clear-owner-email", "remove the owner email")
+      .option(
+        "--description <text>",
+        "set the marketplace description (Claude only)",
+      )
+      .option(
+        "--clear-description",
+        "remove the marketplace description (Claude only)",
+      ),
   ).action(async (opts: EditOptions, cmd: Command) => {
     const dataRepo = await marketplaceDataRepo(cmd);
     const target = requireTarget(opts.target);
@@ -408,8 +422,9 @@ export function registerMarketplace(program: Command): void {
 
   marketplace
     .command("ls")
+    .description("list configured marketplaces and their plugins")
     .option("--target <target>", "claude or codex")
-    .option("--json")
+    .option("--json", "output JSON")
     .action(async (opts: CommonOptions, cmd: Command) => {
       const dataRepo = await marketplaceDataRepo(cmd);
       const targets = opts.target ? [requireTarget(opts.target)] : ALL_TARGETS;
@@ -436,8 +451,9 @@ export function registerMarketplace(program: Command): void {
 
   marketplace
     .command("show <plugin>")
+    .description("show a plugin from the configured marketplaces")
     .option("--target <target>", "claude or codex")
-    .option("--json")
+    .option("--json", "output JSON")
     .action(async (plugin: string, opts: CommonOptions, cmd: Command) => {
       const dataRepo = await marketplaceDataRepo(cmd);
       const targets = opts.target ? [requireTarget(opts.target)] : ALL_TARGETS;
@@ -469,11 +485,15 @@ export function registerMarketplace(program: Command): void {
 
   marketplace
     .command("validate")
+    .description("validate marketplace catalogs")
     .option("--target <target>", "claude or codex")
-    .option("--distribution")
-    .option("--cowork-url <url>")
-    .option("--strict")
-    .option("--json")
+    .option("--distribution", "validate hosted Claude distribution (Cowork)")
+    .option(
+      "--cowork-url <url>",
+      "Cowork marketplace URL to assert support for (requires --distribution)",
+    )
+    .option("--strict", "exit 4 when validation reports warnings")
+    .option("--json", "output JSON")
     .action(async (opts: ValidateOptions, cmd: Command) => {
       const dataRepo = await marketplaceDataRepo(cmd);
       if (opts.target && opts.distribution) {
@@ -506,10 +526,11 @@ export function registerMarketplace(program: Command): void {
 
   marketplace
     .command("sync")
+    .description("regenerate the Codex marketplace projection")
     .requiredOption("--target <target>", "codex")
-    .option("--dry-run")
+    .option("--dry-run", "preview planned changes without writing")
     .option("--yes", "authorize replacing dirty generated projection paths")
-    .option("--json")
+    .option("--json", "output JSON")
     .action(async (opts: CommonOptions, cmd: Command) => {
       const dataRepo = await marketplaceDataRepo(cmd);
       if (requireTarget(opts.target) !== "codex") {
@@ -566,12 +587,19 @@ export function registerMarketplace(program: Command): void {
   withMutationOptions(
     plugin
       .command("create <plugin>")
+      .description("create a plugin from selected skills")
       .requiredOption("--target <target>", "claude or codex")
-      .option("--display-name <name>")
-      .option("--description <text>")
-      .option("--category <category>")
-      .option("--installation <policy>")
-      .option("--authentication <policy>")
+      .option("--display-name <name>", "plugin display name")
+      .option("--description <text>", "plugin description")
+      .option("--category <category>", "Codex plugin category")
+      .option(
+        "--installation <policy>",
+        "Codex installation policy (NOT_AVAILABLE, AVAILABLE, INSTALLED_BY_DEFAULT)",
+      )
+      .option(
+        "--authentication <policy>",
+        "Codex authentication policy (ON_INSTALL, ON_USE)",
+      )
       .requiredOption(
         "--skill <ref>",
         "selected skill (repeatable)",
@@ -636,15 +664,22 @@ export function registerMarketplace(program: Command): void {
   withMutationOptions(
     plugin
       .command("edit <plugin>")
+      .description("edit plugin metadata")
       .requiredOption("--target <target>", "claude or codex")
-      .option("--display-name <name>")
-      .option("--clear-display-name")
-      .option("--description <text>")
-      .option("--clear-description")
-      .option("--category <category>")
-      .option("--clear-category")
-      .option("--installation <policy>")
-      .option("--authentication <policy>"),
+      .option("--display-name <name>", "set the plugin display name")
+      .option("--clear-display-name", "remove the plugin display name")
+      .option("--description <text>", "set the plugin description")
+      .option("--clear-description", "remove the plugin description")
+      .option("--category <category>", "set the Codex plugin category")
+      .option("--clear-category", "remove the Codex plugin category")
+      .option(
+        "--installation <policy>",
+        "set the Codex installation policy (NOT_AVAILABLE, AVAILABLE, INSTALLED_BY_DEFAULT)",
+      )
+      .option(
+        "--authentication <policy>",
+        "set the Codex authentication policy (ON_INSTALL, ON_USE)",
+      ),
   ).action(async (name: string, opts: PluginOptions, cmd: Command) => {
     const dataRepo = await marketplaceDataRepo(cmd);
     const target = requireTarget(opts.target);
@@ -689,6 +724,11 @@ export function registerMarketplace(program: Command): void {
     withMutationOptions(
       plugin
         .command(`${verb} <plugin> <skills...>`)
+        .description(
+          verb === "add-skill"
+            ? "add skills to a plugin"
+            : "remove skills from a plugin",
+        )
         .requiredOption("--target <target>", "claude or codex"),
     ).action(
       async (
@@ -757,6 +797,7 @@ export function registerMarketplace(program: Command): void {
   withMutationOptions(
     plugin
       .command("rename <old> <new>")
+      .description("rename a plugin")
       .requiredOption("--target <target>", "claude or codex"),
   ).action(
     async (
@@ -819,6 +860,7 @@ export function registerMarketplace(program: Command): void {
   withMutationOptions(
     plugin
       .command("delete <plugin>")
+      .description("delete a plugin")
       .requiredOption("--target <target>", "claude or codex"),
   ).action(async (name: string, opts: CommonOptions, cmd: Command) => {
     const dataRepo = await marketplaceDataRepo(cmd);
@@ -850,11 +892,12 @@ export function registerMarketplace(program: Command): void {
 
   plugin
     .command("pack <plugin>")
+    .description("build a Cowork .plugin ZIP or a Codex marketplace directory")
     .requiredOption("--target <target>", "claude or codex")
-    .requiredOption("--output <path>")
-    .option("--from-head")
-    .option("--dry-run")
-    .option("--json")
+    .requiredOption("--output <path>", "output path outside the data repo")
+    .option("--from-head", "pack committed bytes instead of the working tree")
+    .option("--dry-run", "preview planned changes without writing")
+    .option("--json", "output JSON")
     .action(async (name: string, opts: PackOptions, cmd: Command) => {
       const dataRepo = await marketplaceDataRepo(cmd);
       const target = requireTarget(opts.target);
@@ -985,9 +1028,9 @@ export function registerMarketplace(program: Command): void {
 
 function withMutationOptions(command: Command): Command {
   return command
-    .option("--dry-run")
-    .option("-m, --message <message>")
-    .option("--json");
+    .option("--dry-run", "preview planned changes without writing")
+    .option("-m, --message <message>", "commit message")
+    .option("--json", "output JSON");
 }
 
 async function marketplaceDataRepo(cmd: Command): Promise<string> {
