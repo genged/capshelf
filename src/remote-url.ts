@@ -64,7 +64,7 @@ export function parseRemoteSkillUrl(input: string): RemoteSkillUrl {
     });
   }
 
-  assertNoEmbeddedCredential(split.cloneUrl, input);
+  assertNoEmbeddedCredential(split.cloneUrl, raw);
 
   const upstream = normalizeRemoteUrl(split.cloneUrl, { allowFileUrls: true });
   if (upstream === null) {
@@ -156,7 +156,7 @@ function assertNoEmbeddedCredential(cloneUrl: string, input: string): void {
 }
 
 function redactUserinfo(input: string): string {
-  return input.replace(/(^[a-z0-9+.-]+:\/\/)[^/@]*@/i, "$1***@");
+  return input.replace(/^([a-z0-9+.-]+:\/\/)[^/?#]*@/i, "$1***@");
 }
 
 function splitBrowserUrl(raw: string): BrowserSplit {
