@@ -48,6 +48,8 @@ export async function ensureRemoteCache(
   const result = await ensureClone(cloneUrl, path, upstream, {
     subject: "remote skill cache path",
     partialClone: "the clone may be partial or corrupted.",
+    cloneFailedSubject: "remote skill repository",
+    cloneFailedAdvice: "fix the URL or authenticate with Git, then retry.",
     repair: `remove the cache and retry:\n  rm -rf ${homeRelative(path)}`,
   });
   return { path, cloned: result.cloned };
