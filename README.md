@@ -402,11 +402,12 @@ remote are in [`docs/getting-started.md`](docs/getting-started.md).
 ### Release history
 
 The latest release is described in
-[`docs/whats-new-0.15.md`](docs/whats-new-0.15.md).
+[`docs/whats-new-0.16.md`](docs/whats-new-0.16.md).
 
 <details>
 <summary>All releases</summary>
 
+- [`docs/whats-new-0.16.md`](docs/whats-new-0.16.md): `update` keeps local edits and fetches first, `agent-guide`, `validate`, root plugins, context and invocation facts in `status`, a rebuilt `capshelf ui`
 - [`docs/whats-new-0.15.md`](docs/whats-new-0.15.md): `share` defaults a skill that project Git tracks to project scope
 - [`docs/whats-new-0.14.md`](docs/whats-new-0.14.md): Claude Code plugins as items, plugin consent, whole plugins from a repository URL, lock version 5
 - [`docs/whats-new-0.13.md`](docs/whats-new-0.13.md): remote skills from any repository URL, `--check-upstream`, `share --adopt`, faster status reports
