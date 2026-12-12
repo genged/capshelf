@@ -2,10 +2,17 @@
   "installMode": "codex-compatible",
   "dataRepoUpstream": "https://github.com/genged/agent-shared",
   "skills": [],
+  "plugins": [],
   "settings": [
-    "generic"
+    "disable-attribution",
+    "disable-reporting",
+    "no-session-cleanup"
   ],
-  "mcp": [],
+  "mcp": [
+    "deepwiki",
+    "context7",
+    "firecrawl"
+  ],
   "codexConfig": [],
   "piExtensions": [],
   "subagents": []

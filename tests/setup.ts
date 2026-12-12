@@ -16,16 +16,21 @@ const parentTmp = process.env.CAPSHELF_TEST_TMP_PARENT ?? tmpdir();
 process.env.CAPSHELF_TEST_TMP_PARENT = parentTmp;
 const runDir = realpathSync(mkdtempSync(join(parentTmp, "capshelf-test-run-")));
 for (const name of ["TMPDIR", "TMP", "TEMP"]) process.env[name] = runDir;
-afterAll(() => {
-  if (
-    process.env.CAPSHELF_KEEP_TEST_TMP === "1" ||
-    process.env.KEEP_E2E_TMP === "1"
-  ) {
-    process.stderr.write(`kept test files: ${runDir}\n`);
-    return;
-  }
-  rmSync(runDir, { recursive: true, force: true });
-});
+// The hook deletes every repo that the file made. On a slow disk this takes
+// more than the 5 s hook default, and Bun then reports an unnamed failure.
+afterAll(
+  () => {
+    if (
+      process.env.CAPSHELF_KEEP_TEST_TMP === "1" ||
+      process.env.KEEP_E2E_TMP === "1"
+    ) {
+      process.stderr.write(`kept test files: ${runDir}\n`);
+      return;
+    }
+    rmSync(runDir, { recursive: true, force: true });
+  },
+  { timeout: 60_000 },
+);
 
 // Point the registry at a throwaway dir so tests never register projects on the
 // contributor's machine.
