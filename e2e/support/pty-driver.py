@@ -164,8 +164,26 @@ def main() -> int:
             if process.poll() is not None:
                 break
             os.write(master, step["send"].encode("utf-8"))
+
+    # Read the output before the slave closes. On macOS, when the last slave
+    # descriptor closes, the output that the master did not read is lost. A
+    # short command can exit before the first read. This process then holds
+    # the last slave descriptor, so it must read first and close after.
+    while True:
+        ready, _, _ = select.select([master], [], [], RAW_POLL_INTERVAL)
+        if ready:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+        elif process.poll() is not None:
+            break
     os.close(slave)
 
+    # A process that the command started can still hold the slave open.
     while True:
         try:
             chunk = os.read(master, 65536)
