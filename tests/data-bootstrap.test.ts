@@ -88,16 +88,136 @@ describe("resolveDataInput", () => {
     });
   });
 
-  test("strips credentials from identity and clone path", () => {
-    const resolved = resolveDataInput(
-      "https://user:token@example.com/team/repo.git",
-      { env },
-    );
-    expect(resolved).toMatchObject({
-      kind: "remote-bootstrap",
-      upstream: "https://example.com/team/repo",
-      clonePath: clonePath("example.com", "team", "repo"),
+  const FORBIDDEN = ["fakeuser", "fakepass", "ssWORD", "p@ss", "svc"];
+  const CREDENTIAL_MESSAGE =
+    "the data URL carries a credential; remove it and authenticate with Git instead";
+
+  function thrown(input: string, cwd?: string): PreconditionError {
+    try {
+      resolveDataInput(input, { env, cwd });
+    } catch (error) {
+      if (error instanceof PreconditionError) return error;
+      throw error;
+    }
+    throw new Error(`expected ${input} to be refused`);
+  }
+
+  test.each([
+    "http://fakeuser:fakepass@host/o/r",
+    "https://fakeuser@host/o/r",
+    "https://fakeuser:p@ssWORD@host/o/r",
+    "ssh://git:fakepass@host/o/r",
+    "file://fakeuser:fakepass@localhost/tmp/x",
+    "FILE://fakeuser:fakepass@localhost/tmp/x",
+    "git://fakeuser:fakepass@host/o/r",
+    "  https://fakeuser:fakepass@host/o/r",
+    "https:///fakeuser:fakepass@host/o/r",
+    "https://%2Fsvc:p@ssWORD@host:bad/o/r",
+    "https://fakeuser:fakepass%40x@host/o/r",
+    "HTTPS://fakeuser:fakepass@host/o/r",
+    "https://\t/fakeuser:p@ssWORD@host:bad/o/r",
+    "ssh://git fakepass@host/o/r",
+    "ssh://\\git@host/o/r",
+    "ssh://git\tfakepass@host/o/r",
+    "ssh://git@fakepass@host/o/r",
+    "ssh://git%40fakepass@host/o/r",
+    "ssh:///git:fakepass@host/o/r",
+    "SSH://git:fakepass@host/o/r",
+    "ssh://git@host\\fakepass@x/o/r",
+    "ssh://git@ho st:fakepass@x/o/r",
+  ])("refuses a credential URL without echoing it: %j", (input) => {
+    const error = thrown(input);
+    expect(error.exitCode).toBe(3);
+    expect(error.message).toBe(CREDENTIAL_MESSAGE);
+    const text = `${error.message}\n${error.hint ?? ""}`;
+    for (const secret of FORBIDDEN) expect(text).not.toContain(secret);
+  });
+
+  test.each([
+    "https:/\t/fakeuser:fakepass@host/o/r",
+    "  ftp://fakeuser:fakepass@host/o/r",
+    "ftp:///fakeuser:fakepass@host/o/r",
+    "https:\\\\fakeuser:fakepass@host/o/r",
+    "ftp://%2Fsvc:p@ssWORD@host:bad/o/r",
+    "https:fakeuser:fakepass@host/o/r",
+  ])("does not echo an unsupported form with userinfo: %j", (input) => {
+    const error = thrown(input);
+    expect(error.exitCode).toBe(3);
+    const text = `${error.message}\n${error.hint ?? ""}`;
+    for (const secret of FORBIDDEN) expect(text).not.toContain(secret);
+  });
+
+  test.each([
+    "https:fakeuser:fakepass@host/o/r",
+    "ftp://fakeuser:fakepass@host/o/r",
+  ])("refuses an existing relative directory shaped like a credential URL: %s", async (input) => {
+    const cwd = await mkdtemp(join(tmpdir(), "capshelf-data-input-"));
+    await mkdir(join(cwd, input), { recursive: true });
+    const refusal = thrown(input, cwd);
+    expect(refusal.exitCode).toBe(3);
+    expect(refusal.message).toBe(CREDENTIAL_MESSAGE);
+    const text = `${refusal.message}\n${refusal.hint ?? ""}`;
+    for (const secret of FORBIDDEN) expect(text).not.toContain(secret);
+  });
+
+  test("resolves an existing local directory whose name contains @", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "capshelf-data-input-"));
+    await mkdir(join(cwd, "u@x"), { recursive: true });
+    expect(resolveDataInput("./u@x", { env, cwd })).toEqual({
+      kind: "local-path",
+      path: join(cwd, "u@x"),
     });
+    expect(resolveDataInput("u@x", { env, cwd })).toEqual({
+      kind: "local-path",
+      path: join(cwd, "u@x"),
+    });
+  });
+
+  test.each([
+    "ssh://git@host/o/r",
+    "ssh://git@host:2222/o/r",
+    "ssh://git@[::1]/o/r",
+    "ssh://git@git_internal/o/r",
+    "ssh://git@host~alias/o/r",
+    "git@host:o/r.git",
+    "https://host/o/r",
+    "https://host:8443/o/r",
+    "file:///tmp/x",
+    "https://host/o/a@b",
+    "ssh://git@host/o/a b",
+    "ssh://git@%65xample.com/o/r",
+    "SSH://git@host/o/r",
+    "ssh://git@host/o/r?x@y",
+  ])("accepts a credential-free URL: %s", (input) => {
+    expect(resolveDataInput(input, { env })).toMatchObject({
+      kind: "remote-bootstrap",
+      url: input,
+    });
+  });
+
+  test("accepts a file URL with an @ in the path", () => {
+    const input = "file:///data@backup/team.git";
+    expect(resolveDataInput(input, { env })).toMatchObject({
+      kind: "remote-bootstrap",
+      url: input,
+      upstream: input,
+    });
+  });
+
+  test("fails ssh://git@host with the unsupported-form error, not the credential refusal", () => {
+    const error = thrown("ssh://git@host");
+    expect(error.exitCode).toBe(3);
+    expect(error.message).toStartWith(
+      "data must be a local path or supported git remote URL",
+    );
+    expect(error.message).not.toBe(CREDENTIAL_MESSAGE);
+  });
+
+  test.each([
+    "owner/repo",
+    "github:owner/repo",
+  ])("echoes shorthand without userinfo: %s", (input) => {
+    expect(thrown(input).message).toContain(input);
   });
 
   test("keeps non-default ports distinct in identity and clone path", () => {

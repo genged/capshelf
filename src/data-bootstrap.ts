@@ -41,6 +41,50 @@ export function isRemoteDataUrl(input: string): boolean {
   return SCP_LIKE_REMOTE.test(trimmed) || REMOTE_URL_SCHEMES.test(trimmed);
 }
 
+const URL_SCHEME = /^([a-z][a-z0-9+.-]*):/i;
+const SSH_USER_AT = /^[A-Za-z0-9._-]+@/;
+
+function hasUserinfoMarker(text: string): boolean {
+  return text.includes("@") || text.toLowerCase().includes("%40");
+}
+
+function carriesCredential(input: string): boolean {
+  let normalized = "";
+  for (const char of input) {
+    const code = char.charCodeAt(0);
+    if (code > 0x20 && code !== 0x7f) normalized += char;
+  }
+  const scheme = URL_SCHEME.exec(normalized);
+  if (!scheme) return false;
+  const rest = normalized.slice(scheme[0].length);
+  const afterSlashes = /^file:\/\//i.test(normalized)
+    ? rest.slice(2)
+    : rest.replace(/^[/\\]+/, "");
+  const slash = afterSlashes.indexOf("/");
+  const authority = slash === -1 ? afterSlashes : afterSlashes.slice(0, slash);
+  if (!hasUserinfoMarker(authority)) return false;
+  return !isPlainSshAuthority(input);
+}
+
+// Git reads the raw text, so a space or control character in the authority can hide a password.
+function isPlainSshAuthority(input: string): boolean {
+  if (!/^ssh:\/\//i.test(input)) return false;
+  const rest = input.slice("ssh://".length);
+  const slash = rest.indexOf("/");
+  const authority = slash === -1 ? rest : rest.slice(0, slash);
+  const user = SSH_USER_AT.exec(authority);
+  if (!user) return false;
+  const host = authority.slice(user[0].length);
+  if (host.length === 0 || host.includes("@") || host.includes("\\"))
+    return false;
+  if (host.toLowerCase().includes("%40")) return false;
+  for (const char of host) {
+    const code = char.charCodeAt(0);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
 export function resolveDataInput(
   input: string,
   opts: ResolveDataInputOptions = {},
@@ -48,6 +92,7 @@ export function resolveDataInput(
   const cwd = opts.cwd ?? process.cwd();
   const trimmed = input.trim();
   if (trimmed.length === 0) throw rejectDataInput(input);
+  if (carriesCredential(trimmed)) throw rejectCredentialUrl();
 
   if (isRemoteDataUrl(trimmed)) {
     const upstream = normalizeRemoteUrl(trimmed, { allowFileUrls: true });
@@ -247,9 +292,22 @@ function cloneFailedMessage(
   );
 }
 
-function rejectDataInput(input: string): PreconditionError {
+function rejectCredentialUrl(): PreconditionError {
   return new PreconditionError(
-    `data must be a local path or supported git remote URL: ${input}`,
+    "the data URL carries a credential; remove it and authenticate with Git instead",
+    {
+      hint:
+        "git clone would store the URL in the clone's .git/config; " +
+        "use a URL without a user name or password and let the git " +
+        "credential helper supply the credential",
+    },
+  );
+}
+
+function rejectDataInput(input: string): PreconditionError {
+  const echo = hasUserinfoMarker(input) ? "" : `: ${input}`;
+  return new PreconditionError(
+    `data must be a local path or supported git remote URL${echo}`,
     {
       hint:
         "shorthand like owner/repo or github:owner/repo is not supported; " +
