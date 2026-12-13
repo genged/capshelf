@@ -2193,7 +2193,8 @@ For Homebrew installs, `self-update --check` reports the current CLI version,
 latest Homebrew formula version, update availability, and installer. `self-update`
 prompts before running `brew upgrade --formula genged/tap/capshelf`; `--yes`
 runs the same upgrade non-interactively when an update exists. After a successful
-binary update, restart capshelf.
+binary update, restart capshelf. The check ignores a Homebrew revision suffix,
+such as `_1`.
 
 Startup checks are best-effort and cached for 24 hours. They prompt only when
 stdin and stderr are TTYs, `CI` is unset, `NODE_ENV` is not `test`,

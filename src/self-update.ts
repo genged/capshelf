@@ -322,7 +322,9 @@ async function checkSelfUpdateFresh(
     };
   }
 
-  const updateAvailable = compareStableVersions(latestVersion, CLI_VERSION) > 0;
+  // Homebrew appends `_<revision>` to the formula version.
+  const updateAvailable =
+    compareStableVersions(latestVersion.replace(/_\d+$/, ""), CLI_VERSION) > 0;
   return {
     ok: true,
     status: {
