@@ -35,12 +35,97 @@ of the data repo, writes managed files inside the current project, and commits
 to the data repo only on explicit `share`, `promote`, and `marketplace`
 catalog mutations. With the capshelf-owned clone, each of these pushes after
 a question that a terminal answers, or after `--yes`. With a data repo path
-that you chose (deprecated), each commits locally and never pushes. `init` and
-`ui` also write one file outside the project: the project registry at
-`$XDG_CONFIG_HOME/capshelf/projects.json`. It holds project paths and dates,
-and no command removes an entry. `status` reads the Claude Code transcripts on
-this machine and writes one cache outside the project. See
-[Skill invocation counts](#skill-invocation-counts).
+that you chose (deprecated), each commits locally and never pushes. Capshelf
+also writes these places outside the project:
+
+- **Project registry:** `$XDG_CONFIG_HOME/capshelf/projects.json`, or
+  `~/.config/capshelf/projects.json`. `init` and `ui` write it. It holds
+  project paths and dates, and no command removes an entry.
+- **User config:** `$XDG_CONFIG_HOME/capshelf/config.json`, or
+  `~/.config/capshelf/config.json`. `config promote-mode <mode>` writes it.
+  `init --new`, `init --mode`, and a `data upstream` that moves a local data
+  repo also write it. It holds the promote mode of each data repo, by
+  upstream URL.
+- **Update-check cache:** `$XDG_CACHE_HOME/capshelf/self-update.json`, or
+  `~/.cache/capshelf/self-update.json`. The startup update check writes it.
+  Any command in an interactive terminal can run that check, except `help`,
+  `self-update`, and `agent-guide`. The cache holds the check time, the current and latest
+  versions, whether an update is available, and the installer type. After a
+  failed check, it holds only the check time and a failure mark.
+- **Skill invocation cache:** `$XDG_CACHE_HOME/capshelf/skill-invocations/`,
+  or `~/.cache/capshelf/skill-invocations/`. `status` writes it. It holds
+  facts from the Claude Code transcripts. See
+  [Skill invocation counts](#skill-invocation-counts).
+- **Owned clone:** `$XDG_DATA_HOME/capshelf/data/<host>/<path>`, or
+  `~/.local/share/capshelf/data/<host>/<path>`. `init` makes it. A command
+  that needs the data repo makes it when it is absent. `data migrate` and
+  `data upstream` can also make it. `init --data-dir` selects a different
+  folder. It is a full Git clone, with the item files and their history.
+  These commands change it:
+  - `update` and `add` fetch and fast-forward it. `apply` and `status` fetch
+    when the lock pins a commit that the clone does not have.
+  - `share`, `promote`, and the `marketplace` catalog commands push from it.
+    They keep `propose/*` branches and `capshelf.<branch>.retired` Git config
+    keys in it. In direct mode they fast-forward it.
+  - `add`, `update`, and `revert` delete the local branch of a finished
+    proposal.
+  - A command holds the lock file `.git/capshelf.lock` while it fetches,
+    commits, or pushes.
+- **Proposal worktrees:** `$XDG_DATA_HOME/capshelf/work/promote-*`, or
+  `~/.local/share/capshelf/work/promote-*`. `share`, `promote`, and the
+  `marketplace` catalog commands write one for the owned clone. It is a Git
+  worktree at the tip of the default branch. The command writes and commits
+  the changed item files in it. Capshelf removes it when the command ends. A
+  stopped process can leave one behind.
+- **Local bare repo:** `$XDG_DATA_HOME/capshelf/repos/<name>.git`, or
+  `~/.local/share/capshelf/repos/<name>.git`. `init --new local` makes it.
+  `--repo-dir` selects a different folder. `data migrate` makes one when the
+  old data repo has no remote. It is the upstream data repo itself, with the
+  full history. A push from the owned clone writes to it.
+- **Remote clone cache:** `$XDG_DATA_HOME/capshelf/remote/<host>/<path>`, or
+  `~/.local/share/capshelf/remote/<host>/<path>`. `add <url>` makes the
+  clone, or fetches into it when it exists. This includes `--list`.
+  `status --check-upstream` fetches into it, and makes it again when it is
+  absent. It is a full Git clone of the repository that holds the remote skill
+  or plugin.
+- **Data repo that you chose (deprecated):** the clone that you bound, in any
+  folder. `share`, `promote`, and the `marketplace` catalog commands write
+  item or catalog files and make commits. `data sync` fetches from `origin`
+  and can fast-forward the checked-out branch.
+- **Data repo index:** a command that runs `git status` in either clone can
+  make Git rewrite its index. Examples are `status`, `ui`, `add`, and
+  `update`. That rewrite updates the saved file metadata. It does not change
+  staged content.
+- **Git exclude file:** the `info/exclude` file in the Git directory of the
+  project. A worktree or a submodule puts it outside the project folder.
+  `add --local`, `add <url>`, `share`, `move`, and `rm` can change it. It holds
+  the install paths of local items.
+- **Scratch folders:** folders named `capshelf-*` in the system temp folder.
+  Capshelf deletes each folder when its operation ends. A stopped process can
+  leave one behind.
+  - `capshelf-attrs-*`: commands that check Git attributes at a commit write
+    it. Examples are `status`, `ui`, `add`, and `update`. It holds a small Git
+    repository that points to the objects of the source clone. It holds no
+    item content.
+  - `capshelf-diff-*`: `status --diff`, the `promote` picker, and `ui` write
+    it to show a diff. It holds the two versions of the compared file.
+  - `capshelf-merge-*`: `update --merge` writes it. It holds a temporary Git
+    repository with the base, local, and upstream item files.
+  - `capshelf-commit-*` and `capshelf-marketplace-*`: commands that commit to
+    the data repo write them. These are `share`, `promote`, and the
+    `marketplace` catalog commands. Each folder holds a backup of the data
+    repo's Git index. If the operation fails, capshelf can restore the index
+    from it.
+- **Package output:** the `--output` path of `marketplace plugin pack`. It
+  holds a `.plugin` file for Claude or a folder for Codex, with the packaged
+  skills and metadata. The command first writes a temporary folder beside the
+  output path.
+
+A push writes to the upstream repository. A `file://` upstream is a folder
+on this machine. `data upstream` can push the full history of a local data
+repo to a new URL. Programs that capshelf starts can write their own files.
+Examples are Git hooks, Git credential helpers, `gh`, Homebrew, and the
+browser that `ui` opens. This list does not include those files.
 
 `capshelf ui` starts a local HTTP server and runs until Ctrl-C. The server
 binds 127.0.0.1 only, so no other machine can connect to it. It serves GET
@@ -51,8 +136,10 @@ project registry, each project's manifest, locks, and managed files, and the
 data repo. It also reads the Claude Code transcripts for each project, to show
 skill invocation counts, and keeps what it found in memory. It runs Git read
 queries in the data repo, including `git status`. The first of these reads run
-when the command starts, before a page asks for them. It writes no file, and that
-includes the skill invocation cache. The dashboard shows item text from the data repo. The page
+when the command starts, before a page asks for them. The server changes no
+project file, and it does not write the skill invocation cache. Its reads can
+write scratch folders and make Git rewrite the data repo index, as the list
+above describes. The dashboard shows item text from the data repo. The page
 renders that text as text, not as HTML. The `Content-Security-Policy` header
 allows script from the server only. See [the web UI](cli.md#the-web-ui) for
 the routes it answers.
@@ -330,12 +417,27 @@ Known limits:
   decides where `.git/info/exclude` lives. A worktree or a submodule puts it
   outside the project folder on purpose. The Git index backup that capshelf
   makes in the data repo follows the same exception.
-- Capshelf does not apply the rule to places outside any project. These are
-  the project registry in `$XDG_CONFIG_HOME/capshelf`, the update-check cache,
-  the skill invocation cache,
-  scratch folders in the system temp folder, and the `--out` path of a
-  package command. A package command has its own check: the output path must
-  be outside the data repo.
+- Capshelf does not apply the rule to places outside any project. The list in
+  [the threat model](#threat-model-shared-items-are-code-adjacent) gives the
+  command and the contents for each place. The places are:
+  - the project registry and the user config, in `$XDG_CONFIG_HOME/capshelf`
+  - the update-check cache and the skill invocation cache, in
+    `$XDG_CACHE_HOME/capshelf`
+  - the owned clone, in `$XDG_DATA_HOME/capshelf/data` or the `--data-dir`
+    folder
+  - the proposal worktrees, in `$XDG_DATA_HOME/capshelf/work`
+  - the local bare repo that `init --new local` and `data migrate` make, in
+    `$XDG_DATA_HOME/capshelf/repos` or the `--repo-dir` folder
+  - the remote clone cache that `add <url>` and `status --check-upstream`
+    write, in `$XDG_DATA_HOME/capshelf/remote`
+  - the scratch folders, in the system temp folder
+  - the `--output` path of `marketplace plugin pack`, and the temporary folder
+    beside it
+
+  The pack command has its own check: the output path must be outside the data
+  repo. Item and catalog writes in the data repo or a proposal worktree use
+  the stricter rule above. Git applies its own rules when it clones, fetches,
+  fast-forwards, commits, pushes, adds a worktree, or rewrites the index.
 
 ## Marketplace package boundary
 
