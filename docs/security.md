@@ -49,28 +49,35 @@ also writes these places outside the project:
 - **Update-check cache:** `$XDG_CACHE_HOME/capshelf/self-update.json`, or
   `~/.cache/capshelf/self-update.json`. The startup update check writes it.
   Any command in an interactive terminal can run that check, except `help`,
-  `self-update`, and `agent-guide`. The cache holds the check time, the current and latest
-  versions, whether an update is available, and the installer type. After a
-  failed check, it holds only the check time and a failure mark.
+  `self-update`, and `agent-guide`. The cache holds the check time, the
+  current and latest versions, whether an update is available, and the
+  installer type. After a failed check, it holds only the check time and a
+  failure mark.
 - **Skill invocation cache:** `$XDG_CACHE_HOME/capshelf/skill-invocations/`,
   or `~/.cache/capshelf/skill-invocations/`. `status` writes it. It holds
   facts from the Claude Code transcripts. See
   [Skill invocation counts](#skill-invocation-counts).
 - **Owned clone:** `$XDG_DATA_HOME/capshelf/data/<host>/<path>`, or
-  `~/.local/share/capshelf/data/<host>/<path>`. `init` makes it. A command
-  that needs the data repo makes it when it is absent. `data migrate` and
-  `data upstream` can also make it. `init --data-dir` selects a different
-  folder. It is a full Git clone, with the item files and their history.
+  `~/.local/share/capshelf/data/<host>/<path>`. A `file://` upstream uses
+  `data/local/<name>-<hash>`. `init` makes it. A command that needs the data
+  repo makes it when it is absent. `data migrate` and `data upstream` can also
+  make it. It is a full Git clone, with the item files and their history.
   These commands change it:
-  - `update` and `add` fetch and fast-forward it. `apply` and `status` fetch
-    when the lock pins a commit that the clone does not have.
-  - `share`, `promote`, and the `marketplace` catalog commands push from it.
-    They keep `propose/*` branches and `capshelf.<branch>.retired` Git config
-    keys in it. In direct mode they fast-forward it.
+  - `update` and `add` fetch and fast-forward it. `apply`, `status`, and
+    `data migrate` do the same when the lock pins a commit that the clone does
+    not have. The deprecated `data sync` also fetches and fast-forwards it.
+  - `init` makes the first commit and pushes it when the upstream is empty.
+    If you refuse, `init` deletes the clone that it made in that run.
+  - `share`, `promote`, and the `marketplace` catalog commands fetch and
+    fast-forward it, then push from it. In pr mode they keep a `propose/*`
+    branch in it. In direct mode they fast-forward it again after the push.
+  - `promote` of a fragment moves an edit of the fragment source in the clone
+    into the proposal. Then it restores that file in the clone.
   - `add`, `update`, and `revert` delete the local branch of a finished
-    proposal.
-  - A command holds the lock file `.git/capshelf.lock` while it fetches,
-    commits, or pushes.
+    proposal. They record its last remote commit in a
+    `capshelf.<branch>.retired` Git config key.
+  - The commands that fetch or push through capshelf hold the lock file
+    `.git/capshelf.lock` while they work. `data sync` does not.
 - **Proposal worktrees:** `$XDG_DATA_HOME/capshelf/work/promote-*`, or
   `~/.local/share/capshelf/work/promote-*`. `share`, `promote`, and the
   `marketplace` catalog commands write one for the owned clone. It is a Git
@@ -89,9 +96,11 @@ also writes these places outside the project:
   absent. It is a full Git clone of the repository that holds the remote skill
   or plugin.
 - **Data repo that you chose (deprecated):** the clone that you bound, in any
-  folder. `share`, `promote`, and the `marketplace` catalog commands write
-  item or catalog files and make commits. `data sync` fetches from `origin`
-  and can fast-forward the checked-out branch.
+  folder. A clone that `init --data-dir` makes is one of these. `share`,
+  `promote`, and the `marketplace` catalog commands write item or catalog
+  files and make commits. `update` and `data sync` fetch from `origin` and can
+  fast-forward the checked-out branch. `data migrate` fetches into it, and
+  pushes unpushed promote commits from it after consent.
 - **Data repo index:** a command that runs `git status` in either clone can
   make Git rewrite its index. Examples are `status`, `ui`, `add`, and
   `update`. That rewrite updates the saved file metadata. It does not change
@@ -415,16 +424,17 @@ Known limits:
   lock and does not open files with `O_NOFOLLOW`.
 - Capshelf does not apply the rule to the Git directory. `git rev-parse`
   decides where `.git/info/exclude` lives. A worktree or a submodule puts it
-  outside the project folder on purpose. The Git index backup that capshelf
-  makes in the data repo follows the same exception.
+  outside the project folder on purpose. Capshelf backs up the Git index of
+  the data repo before a commit. A restore from that backup writes the index
+  in the Git directory, so it follows the same exception.
 - Capshelf does not apply the rule to places outside any project. The list in
   [the threat model](#threat-model-shared-items-are-code-adjacent) gives the
   command and the contents for each place. The places are:
   - the project registry and the user config, in `$XDG_CONFIG_HOME/capshelf`
   - the update-check cache and the skill invocation cache, in
     `$XDG_CACHE_HOME/capshelf`
-  - the owned clone, in `$XDG_DATA_HOME/capshelf/data` or the `--data-dir`
-    folder
+  - the owned clone, in `$XDG_DATA_HOME/capshelf/data`
+  - the clone that `init --data-dir` makes, in that folder
   - the proposal worktrees, in `$XDG_DATA_HOME/capshelf/work`
   - the local bare repo that `init --new local` and `data migrate` make, in
     `$XDG_DATA_HOME/capshelf/repos` or the `--repo-dir` folder
