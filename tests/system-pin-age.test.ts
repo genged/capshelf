@@ -207,6 +207,72 @@ describe("a skill from a newer capshelf", () => {
   );
 });
 
+describe("apply --dry-run and a system skill from another capshelf", () => {
+  test(
+    "an older unedited skill previews the refresh and writes nothing",
+    async () => {
+      const { run, installed, lockPath } = await projectWithSkillFrom(
+        "capshelf-pin-dry-older",
+        "0.1.0",
+      );
+      const installedBefore = await file(installed).text();
+      const lockBefore = await file(lockPath).text();
+
+      const dryRun = await run(["apply", "--dry-run"]);
+      expect(dryRun.exitCode).toBe(0);
+      expect(dryRun.stdout.toString()).toContain(
+        "project/system/skills/capshelf would reconcile",
+      );
+
+      const json = await run(["apply", "--dry-run", "--json"]);
+      expect(json.exitCode).toBe(0);
+      const row = objectItems(jsonOutput(json), "items").find(
+        (item) => item.key === LOCK_KEY,
+      )!;
+      expect(row.action).toBe("would-reconcile");
+      expect(row.plannedSha).toBe(await shaOfSystemItem(BUNDLED));
+      expect(jsonOutput(json).destructiveChanges).toEqual([]);
+
+      expect(await file(installed).text()).toBe(installedBefore);
+      expect(await file(lockPath).text()).toBe(lockBefore);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "an older edited skill still fails",
+    async () => {
+      const { run, installed } = await projectWithSkillFrom(
+        "capshelf-pin-dry-edited",
+        "0.1.0",
+      );
+      await writeFile(installed, "---\nname: capshelf\n---\n\nedited\n");
+      const dryRun = await run(["apply", "--dry-run"]);
+      expect(dryRun.exitCode).toBe(1);
+      expect(dryRun.stderr.toString() + dryRun.stdout.toString()).toContain(
+        "superseded bundled content",
+      );
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a newer skill still says to upgrade",
+    async () => {
+      const { run } = await projectWithSkillFrom(
+        "capshelf-pin-dry-newer",
+        "99.0.0",
+      );
+      const dryRun = await run(["apply", "--dry-run"]);
+      expect(dryRun.exitCode).toBe(1);
+      expect(dryRun.stderr.toString() + dryRun.stdout.toString()).toContain(
+        "Upgrade capshelf",
+      );
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+});
+
 describe("systemPinAge", () => {
   const entry = {
     source: "system" as const,

@@ -52,6 +52,7 @@ export function parseRemoteSkillUrl(input: string): RemoteSkillUrl {
     });
   }
 
+  assertNoEmbeddedCredential(raw, raw);
   const split = splitBrowserUrl(raw);
   if (!isRemoteDataUrl(split.cloneUrl)) {
     const shorthand = ownerRepoShorthandHint(raw);
@@ -64,7 +65,7 @@ export function parseRemoteSkillUrl(input: string): RemoteSkillUrl {
     });
   }
 
-  assertNoEmbeddedCredential(split.cloneUrl, input);
+  assertNoEmbeddedCredential(split.cloneUrl, raw);
 
   const upstream = normalizeRemoteUrl(split.cloneUrl, { allowFileUrls: true });
   if (upstream === null) {
@@ -156,7 +157,7 @@ function assertNoEmbeddedCredential(cloneUrl: string, input: string): void {
 }
 
 function redactUserinfo(input: string): string {
-  return input.replace(/(^[a-z0-9+.-]+:\/\/)[^/@]*@/i, "$1***@");
+  return input.replace(/^([a-z0-9+.-]+:\/\/)[^/?#]*@/i, "$1***@");
 }
 
 function splitBrowserUrl(raw: string): BrowserSplit {
@@ -171,7 +172,12 @@ function splitBrowserUrl(raw: string): BrowserSplit {
       index >= 2 && (segment === "tree" || segment === "blob"),
   );
   if (marker === -1) {
-    return { cloneUrl: raw, ref: null, subpath: null, candidates: [] };
+    return {
+      cloneUrl: `${origin}${match[2] ?? ""}`,
+      ref: null,
+      subpath: null,
+      candidates: [],
+    };
   }
 
   const ref = segments[marker + 1];

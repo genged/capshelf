@@ -11,7 +11,7 @@ import {
   resolveCachedRef,
 } from "../src/remote-cache";
 import { parseRemoteSkillUrl } from "../src/remote-url";
-import { PreconditionError } from "../src/errors";
+import { CliError, PreconditionError } from "../src/errors";
 import {
   addSkill,
   commitAll,
@@ -87,6 +87,24 @@ test("the remote cache refusal names the cache, never capshelf init --data", asy
   );
   expect(error.message).not.toContain("init --data");
   expect(error.message).toContain("remove the cache and retry");
+});
+
+test("a failed remote clone names the remote skill repository, never the data repo", async () => {
+  const url = "file:///nonexistent/no-such-repo.git";
+  const { cloneUrl, upstream } = parseRemoteSkillUrl(url);
+  const xdg = await tempDir("capshelf-remote-xdg-clonefail-");
+
+  const error = await rejection(
+    ensureRemoteCache(cloneUrl, upstream, { XDG_DATA_HOME: xdg }),
+    CliError,
+  );
+  expect(error.exitCode).toBe(1);
+  expect(error.message).toContain(
+    `failed to clone remote skill repository:\n  ${cloneUrl}`,
+  );
+  expect(error.message).toContain("git reported:");
+  expect(error.message).not.toContain("init --data");
+  expect(error.message).not.toContain("data repo");
 });
 
 test("a fetch reports the new head and how far the ref moved", async () => {

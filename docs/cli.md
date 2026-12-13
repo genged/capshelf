@@ -326,7 +326,7 @@ registered.
 | `ls` | list items in master plus user-level runtime skills by default, in this project (`--here`), or user-level runtime skills only (`--user`); master/project listings show descriptions and `#tags` from item metadata; `--tag` filters master/project listings; appends a `bundles/` section for data-repo bundles | implemented |
 | `show <item>` | print metadata + content for one item, including relations and current/locked declared needs, plus runtime target coverage for MCP and subagents; `--target` narrows to one runtime | implemented |
 | `search <query...>` | search available items (data repo + system) and bundles by name, tags, description, and content; supports `--kind` and `--json`; zero matches exit 0 | implemented |
-| `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a `context/` section estimates the skill listing and counts the MCP servers that each runtime loads (see Always-loaded context); a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches every tracked remote repository and reports which remote items moved | implemented |
+| `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a `context/` section estimates the skill listing and counts the MCP servers that each runtime loads (see Always-loaded context); a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches every tracked remote repository and reports which remote items moved; a ref that names no tracked or reported item exits 2 (`not tracked in this project`), also with `--json` and `--strict` | implemented |
 | `add [item]` | install a new item from the bound data repo, materializing exactly what the pin contains; with no item, opens the interactive picker (see The picker); MCP and subagent installs report per-runtime target coverage; an already-installed standalone item is a byte- and lock-stable no-op; `--local` installs a clone-local copy item; `--yes` authorizes collateral fragment-output loss for a new fragment, standalone or expanded from a bundle; a ref whose first segment is not an item kind is refused with exit 3 and the supported kinds, because `owner/repo` shorthand is shaped exactly like `kind/name`; a repository URL instead of a ref installs a skill or a whole plugin from outside the shelf, with `--as`, `--ref`, `--path`, `--plugin`, and `--list`. A plugin that runs a hook or an MCP server, or has an `unknown` entry, asks for consent, and `--yes` gives it | implemented |
 | `rm <item>` | remove a locked data item and report every output it reconciled; clean reproducible content is prompt-free, while local edits, modes, extra paths, subagent drift, and fragment comment loss require consent or `--yes` | implemented |
 | `get-path <item>` | print the editable path. It finds the item in project or local scope. It refuses an item that both locks hold. With the capshelf-owned clone, a fragment or subagent prints its runtime output file, and `--source` prints the source file in the data repo. Subagents and MCP support `--target`, while `--output` returns the corresponding runtime output. `--json` adds `scope` (`project` or `local`) | implemented |
@@ -2403,7 +2403,8 @@ For Homebrew installs, `self-update --check` reports the current CLI version,
 latest Homebrew formula version, update availability, and installer. `self-update`
 prompts before running `brew upgrade --formula genged/tap/capshelf`; `--yes`
 runs the same upgrade non-interactively when an update exists. After a successful
-binary update, restart capshelf.
+binary update, restart capshelf. The check ignores a Homebrew revision suffix,
+such as `_1`.
 
 Startup checks are best-effort and cached for 24 hours. They prompt only when
 stdin and stderr are TTYs, `CI` is unset, `NODE_ENV` is not `test`,
@@ -2963,7 +2964,8 @@ refused with a pointer to `capshelf apply`.
 A browser URL carries the ref and the subpath already:
 `https://github.com/acme/pdf-skills/tree/main/skills/pdf`. A branch name that
 holds a slash is settled against the clone, so `tree/feature/login/skills/pdf`
-installs from `feature/login` when that branch exists.
+installs from `feature/login` when that branch exists. Capshelf ignores a query
+or a fragment in an http(s) URL, such as `?tab=readme-ov-file`.
 
 #### What the project records
 

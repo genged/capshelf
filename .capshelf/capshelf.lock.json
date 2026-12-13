@@ -1,23 +1,83 @@
 {
-  "version": 3,
+  "version": 5,
   "items": {
     "system/skills/capshelf": {
       "source": "system",
-      "sha": "44791d4258f1",
-      "cliVersion": "0.6.0",
-      "appliedAt": "2026-08-08T19:35:34.380Z"
+      "sha": "daf3e70160c4",
+      "cliVersion": "0.15.0",
+      "appliedAt": "2026-12-12T07:30:47.172Z"
     },
-    "data/settings/generic": {
+    "data/mcp/deepwiki": {
       "source": "data",
-      "sha": "309d3a528d58",
-      "sourceCommit": "a1aaddd6a5bef2ed1968ef2882c0bb29c21859a3",
-      "appliedAt": "2026-07-31T20:18:46.567Z",
+      "sourcePinDigest": "c21a813439cd38bec0116512bd09ee75859b829f652ea715d24e1871976a42bb",
+      "sourceCommit": "d287f827fcb96b8436c5d46b2cefc4dee3420ac2",
       "needs": {
         "network": [],
         "env": [],
         "bin": []
       },
-      "needsSourceCommit": "00d9ded9ae8af43b4dd9cb0d1aca222ff7d95847"
+      "needsSourceCommit": "d287f827fcb96b8436c5d46b2cefc4dee3420ac2",
+      "appliedAt": "2026-08-18T11:36:41.953Z"
+    },
+    "data/mcp/context7": {
+      "source": "data",
+      "sourcePinDigest": "efe4a0c1a03aab4940044d2b3a40db346eeb48c21620f584b7e7d2483041d1eb",
+      "sourceCommit": "013397004489f69445b44c0dfba48f5d0512831f",
+      "needs": {
+        "network": [],
+        "env": [],
+        "bin": []
+      },
+      "needsSourceCommit": "013397004489f69445b44c0dfba48f5d0512831f",
+      "appliedAt": "2026-08-18T11:36:23.896Z"
+    },
+    "data/mcp/firecrawl": {
+      "source": "data",
+      "sourcePinDigest": "c0f8ca0eda20fae727a0f2502a94a664021c4b60fd0489eb8842599e9142cc90",
+      "sourceCommit": "2c616bba4cbd473847ce792aa668b4519cac0677",
+      "needs": {
+        "network": [],
+        "env": [],
+        "bin": []
+      },
+      "needsSourceCommit": "078d495b83a6788871f200f79bf92a1acdb9b142",
+      "appliedAt": "2026-08-22T13:44:33.552Z"
+    },
+    "data/settings/disable-attribution": {
+      "source": "data",
+      "sourcePinDigest": "8c7cc92866e5335e549c679c0525db1d38c74e7fd4768ab900371d0ae0b53be3",
+      "sourceCommit": "09d97f10713e9878931bda4af6700a590869cd93",
+      "needs": {
+        "network": [],
+        "env": [],
+        "bin": []
+      },
+      "needsSourceCommit": "09d97f10713e9878931bda4af6700a590869cd93",
+      "appliedAt": "2026-09-03T11:28:01.825Z"
+    },
+    "data/settings/disable-reporting": {
+      "source": "data",
+      "sourcePinDigest": "1d501eceebc08a9ec4dadee2089dba15f2ee02da15202fa1868f2de4e4e354a3",
+      "sourceCommit": "abc988f1cafdb47d8710f182bb3e2660dece8a81",
+      "needs": {
+        "network": [],
+        "env": [],
+        "bin": []
+      },
+      "needsSourceCommit": "abc988f1cafdb47d8710f182bb3e2660dece8a81",
+      "appliedAt": "2026-09-03T11:35:49.633Z"
+    },
+    "data/settings/no-session-cleanup": {
+      "source": "data",
+      "sourcePinDigest": "93b2ab709bd8743647cf7cd9627d9dc6dd1bdb147fbf82d3e0d9f825ea09ee99",
+      "sourceCommit": "5354be949a356b7f8e61d3ce1a64d51be21d7ec0",
+      "needs": {
+        "network": [],
+        "env": [],
+        "bin": []
+      },
+      "needsSourceCommit": "5354be949a356b7f8e61d3ce1a64d51be21d7ec0",
+      "appliedAt": "2026-09-03T11:39:53.154Z"
     }
   }
 }

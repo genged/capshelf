@@ -88,6 +88,8 @@ async function getText(
   return { status: response.status, body: await response.text() };
 }
 
+// The setup makes Git repos and runs two commands. On a slow disk this takes
+// more than the 5 s hook default.
 beforeAll(async () => {
   const dataRepo = await tempRepo("capshelf-ui-data-");
   await addSkill(dataRepo, "hello", "# hello\n\nfirst line\nsecond line\n");
@@ -110,7 +112,7 @@ beforeAll(async () => {
     currentProject: project,
   });
   world = { dataRepo, project, registryPath, server };
-});
+}, 60_000);
 
 afterAll(async () => {
   await world?.server.stop();

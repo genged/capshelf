@@ -64,7 +64,8 @@ export async function ensureOwnedClone(
   await ensureClone(cloneUrl, path, upstream, {
     subject: "capshelf data repo clone",
     repair: `move it away, and capshelf clones the upstream again:\n  mv ${path} ${path}.old`,
-    cloneFailure:
+    cloneFailedSubject: "data repo",
+    cloneFailedAdvice:
       "check the network and your Git access to the upstream, then retry",
   });
   return path;

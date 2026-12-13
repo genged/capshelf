@@ -189,6 +189,29 @@ describe("explicit self-update command", () => {
     );
   });
 
+  test("--check ignores a Homebrew revision suffix when comparing", async () => {
+    const { context, stdout } = await makeContext({
+      runner: new MockRunner(homebrewResults(`${FIXTURE_LATEST}_1`)),
+    });
+
+    const exitCode = await executeSelfUpdateCommand({ check: true }, context);
+
+    expect(exitCode).toBe(0);
+    expect(stdout.text).toContain(`latest: ${FIXTURE_LATEST}_1`);
+    expect(stdout.text).toContain("update available: yes");
+  });
+
+  test("--check reports no update when only the revision differs", async () => {
+    const { context, stdout } = await makeContext({
+      runner: new MockRunner(homebrewResults(`${CLI_VERSION}_1`)),
+    });
+
+    const exitCode = await executeSelfUpdateCommand({ check: true }, context);
+
+    expect(exitCode).toBe(0);
+    expect(stdout.text).toContain("update available: no");
+  });
+
   test("--yes runs the Homebrew upgrade when an update exists", async () => {
     const { context, runner, stderr } = await makeContext();
 
@@ -343,6 +366,17 @@ describe("startup self-update prompt", () => {
         }),
       ).toBe(false);
     }
+  });
+
+  test("a Homebrew revision suffix still prompts for an update", async () => {
+    const { context, prompts } = await makeContext({
+      runner: new MockRunner(homebrewResults(`${FIXTURE_LATEST}_1`)),
+      promptAnswers: [""],
+    });
+
+    await runStartupSelfUpdate(["capshelf", "src/cli.ts", "status"], context);
+
+    expect(prompts).not.toHaveLength(0);
   });
 
   test("decline continues the original command and writes cache", async () => {
