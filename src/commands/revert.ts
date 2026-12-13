@@ -1,4 +1,6 @@
 import type { Command } from "commander";
+import { isOwnedClone } from "../owned-clone";
+import { proposalBranch, retireProposalBranch } from "../proposal";
 import {
   assertDestructivePlanUnchanged,
   confirmDestructiveChanges,
@@ -426,6 +428,19 @@ export function registerRevert(program: Command): void {
 
       if (opts.local) await saveLocalLock(project, nextLock);
       else await saveLock(project, nextLock);
+      // A revert drops a proposed change, so its local proposal branch goes
+      // too. The remote branch and the pull request stay for the reviewers.
+      if (
+        dataRepo &&
+        parsed.source === "data" &&
+        globalOpts(cmd).data === undefined &&
+        isOwnedClone(manifest, dataRepo)
+      ) {
+        await retireProposalBranch(
+          dataRepo,
+          proposalBranch(parsed.kind, parsed.name),
+        );
+      }
 
       if (opts.json) {
         console.log(JSON.stringify(result, null, 2));

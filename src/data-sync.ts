@@ -151,7 +151,7 @@ export interface SyncReport {
  */
 export async function syncData(
   dataRepo: string,
-  opts: { fetchTimeoutMs?: number } = {},
+  opts: { fetchTimeoutMs?: number; prune?: boolean } = {},
 ): Promise<SyncReport> {
   const originRaw = await originRemoteUrl(dataRepo);
   const origin = originRaw === null ? null : originRaw.trim();
@@ -164,10 +164,12 @@ export async function syncData(
     });
   }
 
-  const fetch = await fetchOrigin(
-    dataRepo,
-    opts.fetchTimeoutMs === undefined ? {} : { timeoutMs: opts.fetchTimeoutMs },
-  );
+  const fetch = await fetchOrigin(dataRepo, {
+    ...(opts.fetchTimeoutMs !== undefined && {
+      timeoutMs: opts.fetchTimeoutMs,
+    }),
+    ...(opts.prune === true && { prune: true }),
+  });
   if (!fetch.ok) {
     return buildReport({
       dataRepo,

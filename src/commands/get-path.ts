@@ -20,10 +20,13 @@ import {
   sourceTargetForCli,
 } from "../fragments";
 import { currentSubagentSources, isSubagentTarget } from "../subagents";
+import { isOwnedClone } from "../owned-clone";
+import type { Manifest } from "../manifest";
 
 interface GetPathOptions {
   json?: boolean;
   output?: boolean;
+  source?: boolean;
   target?: string;
 }
 
@@ -34,6 +37,10 @@ export function registerGetPath(program: Command): void {
       "print the installed path for a locked item so it can be edited",
     )
     .option("--output", "print the generated output path")
+    .option(
+      "--source",
+      "print the source path in the data repo (fragments and subagents; deprecated with the capshelf-owned clone)",
+    )
     .option(
       "--target <target>",
       "runtime target for mcp or subagents: claude or codex",
@@ -123,7 +130,14 @@ export function registerGetPath(program: Command): void {
         const source = sources[0]!;
         sourcePath = join(dataRepo, ...source.relPath.split("/"));
         outputPath = fragmentOutputPath(project, source.target);
-        path = opts.output ? outputPath : sourcePath;
+        path = editablePath(
+          opts,
+          cmd,
+          manifest,
+          dataRepo,
+          outputPath,
+          sourcePath,
+        );
       } else if (parsed.kind === "subagents") {
         const dataRepo = await resolveDataRepo({
           override: globalOpts(cmd).data,
@@ -150,7 +164,14 @@ export function registerGetPath(program: Command): void {
         const source = sources[0]!;
         sourcePath = join(dataRepo, ...source.relPath.split("/"));
         outputPath = source.outputPath;
-        path = opts.output ? outputPath : sourcePath;
+        path = editablePath(
+          opts,
+          cmd,
+          manifest,
+          dataRepo,
+          outputPath,
+          sourcePath,
+        );
       } else if (isMaterializedItemKind(parsed.kind)) {
         path = installedPath(project, parsed.kind, parsed.name);
       } else {
@@ -181,4 +202,24 @@ export function registerGetPath(program: Command): void {
 
       console.log(path);
     });
+}
+
+/**
+ * With the capshelf-owned clone, the user edits the project's own output
+ * file, and `promote` derives the source from it. A recorded binding keeps the
+ * old answer, the source file in the data repo, for one release.
+ */
+function editablePath(
+  opts: GetPathOptions,
+  cmd: Command,
+  manifest: Manifest,
+  dataRepo: string,
+  outputPath: string,
+  sourcePath: string,
+): string {
+  if (opts.output) return outputPath;
+  if (opts.source) return sourcePath;
+  const owned =
+    globalOpts(cmd).data === undefined && isOwnedClone(manifest, dataRepo);
+  return owned ? outputPath : sourcePath;
 }

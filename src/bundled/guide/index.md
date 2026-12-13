@@ -3,10 +3,10 @@
 This project uses **capshelf** to track shared coding-agent config (skills, Claude Code plugins, project-local Pi extensions, Claude/Codex subagents, settings fragments, MCP configs) pulled from a **data repo**. When the user asks to add, remove, discover, edit, or update shared config, use the `capshelf` CLI. **Do not hand-edit** `.capshelf/capshelf.json` or `.capshelf/capshelf.lock.json` — they are tool-managed.
 
 Run project commands from anywhere inside a capshelf project — the directory containing `.capshelf/capshelf.json`, or any subdirectory of it (capshelf walks upward to find the root, like git). `init` acts on the current directory, not a discovered parent.
-Use `init` only for a new project or a fresh clone without
-`.capshelf/local.json`; it refuses a project already initialized on this
-machine. Use `data bind`, `data upstream`, and `update` for later lifecycle
-changes.
+Use `init` only for a new project. A fresh clone of a project needs no
+`init`: `capshelf apply` clones the data repo itself. `init` refuses a project
+already initialized on this machine. Use `data upstream`, `data migrate`, and
+`update` for later lifecycle changes.
 
 ## Topics
 
@@ -17,6 +17,10 @@ Read `workflow` first.
 
 ## Safety rules
 
+- **Never push without the user's permission.** With the capshelf-owned
+  clone, `promote`, `share`, the `marketplace` mutations, `data upstream`, and
+  `data migrate` push to the data repo. Show the change first, then pass
+  `--yes` only after the user agrees. Never edit files in capshelf's clone.
 - **Never run `capshelf promote`** while the user has open PRs on other projects using that item, unless those projects are OK picking up the change on their next `update`.
 - **Treat `add` conflict refusals (exit 3) as decisions for the user**, not obstacles. There is no force flag by design.
 - **Do not work around an already-initialized `init` refusal.** Use the named

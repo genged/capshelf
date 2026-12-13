@@ -113,7 +113,9 @@ describe("project recovery", () => {
         `recorded data repo ${dataRepo} (from .capshelf/local.json) does not exist.`,
       );
       expect(message).toContain(upstream);
-      expect(message).toContain("capshelf set-data <path>");
+      // The stale binding falls back to the owned clone of the upstream, and
+      // that clone fails here because the upstream does not exist.
+      expect(message).toContain("capshelf could not clone it:");
       expect(message).not.toContain(`git -C ${dataRepo}`);
 
       expect(run(["set-data", moved]).exitCode).toBe(0);

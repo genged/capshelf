@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 660" width="1080" height="660" role="img" aria-labelledby="t d">
 <title id="t">Capshelf components and how they interact</title>
-<desc id="d">Left: a Git host holds the origin of the data repo. You push to it with git; capshelf only fetches. The data repo holds skills, plugins, subagents, mcp, settings, codex config, Pi extensions, and bundles. Any other Git repo can provide a remote skill or plugin through capshelf add with a URL. Middle: the capshelf binary reads items at pinned commits from the data repo, and share and promote make local commits there. status, ls, search, and ui only read. add, apply, and update write agent files and the lock. A bundled capshelf skill lets your agent run the commands. capshelf reads skills.sh skills, Claude marketplace plugins, personal Claude skills, and Claude Code transcripts, and never changes them. Right: a project holds .capshelf with the committed manifest and lock and the gitignored local files, plus the agent files that capshelf writes. Claude Code, Codex CLI, and Pi read those agent files.</desc>
+<desc id="d">Left: a Git host holds the origin of the data repo. capshelf fetches from it, and pushes to it only after you approve. capshelf keeps its own clone of the data repo, which holds skills, plugins, subagents, mcp, settings, codex config, Pi extensions, and bundles. Any other Git repo can provide a remote skill or plugin through capshelf add with a URL. Middle: the capshelf binary reads items at pinned commits from the data repo, and share and promote commit and push there. status, ls, search, and ui only read. add, apply, and update write agent files and the lock. A bundled capshelf skill lets your agent run the commands. capshelf reads skills.sh skills, Claude marketplace plugins, personal Claude skills, and Claude Code transcripts, and never changes them. Right: a project holds .capshelf with the committed manifest and lock and the gitignored local files, plus the agent files that capshelf writes. Claude Code, Codex CLI, and Pi read those agent files.</desc>
 <defs>
 <marker id="ah-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#6fbe8b"/></marker>
 <marker id="ah-read" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#7d8590"/></marker>
@@ -10,7 +10,7 @@
 <text x="44" y="78" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">origin of the data repo</text>
 <rect x="24" y="172" width="232" height="300" rx="12" fill="#12271b" stroke="#2c4436" stroke-width="1.5"/>
 <text x="44" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="17" fill="#e6edf3" font-weight="650">data repo</text>
-<text x="44" y="226" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">~/agent-config, a Git repo</text>
+<text x="44" y="226" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">capshelf's own clone</text>
 <text x="44" y="262" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">skills/</text>
 <text x="44" y="287" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">plugins/</text>
 <text x="44" y="312" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#8fd4a9">subagents/</text>
@@ -22,7 +22,7 @@
 <line x1="94" y1="100" x2="94" y2="166" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
 <text x="84" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3" text-anchor="end">fetch</text>
 <line x1="174" y1="172" x2="174" y2="106" stroke="#9da7b3" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#ah-read)"/>
-<text x="184" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">you push</text>
+<text x="184" y="142" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="14" fill="#9da7b3">push</text>
 <rect x="24" y="528" width="232" height="76" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
 <text x="44" y="559" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="16" fill="#e6edf3" font-weight="650">any Git repo</text>
 <text x="44" y="583" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#9da7b3">capshelf add &lt;url&gt;</text>
@@ -44,7 +44,7 @@
 <line x1="260" y1="290" x2="410" y2="290" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
 <text x="337.0" y="280" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3" text-anchor="middle">reads pinned commits</text>
 <line x1="414" y1="360" x2="264" y2="360" stroke="#6fbe8b" stroke-width="2.2" marker-end="url(#ah-green)"/>
-<text x="337.0" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#8fd4a9" text-anchor="middle">local commit, no push</text>
+<text x="337.0" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#8fd4a9" text-anchor="middle">asks before a push</text>
 <path d="M260,566 L478,566 L478,480" fill="none" stroke="#7d8590" stroke-width="2.2" marker-end="url(#ah-read)"/>
 <text x="276" y="556" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="13.5" fill="#9da7b3">fetch, ask, then install</text>
 <rect x="514" y="528" width="200" height="112" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>

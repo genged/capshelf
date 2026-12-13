@@ -1,6 +1,7 @@
 # Getting started
 
-This page sets up a data repo with a remote that your team can push to. For a two-minute local trial with no remote, see the
+This page sets up a data repo on a Git host that your team can push to. For a
+two-minute trial on this machine only, see the
 [README](../README.md#try-it-in-two-minutes).
 
 ## 1. Install Capshelf
@@ -46,38 +47,41 @@ Homebrew installs. Set `CAPSHELF_NO_SELF_UPDATE=1` to disable them.
 ## 2. Create the data repo
 
 The data repo is a second Git repo, separate from every project that uses it.
-Create it once. Every project you connect later reads from it. In the
-commands, replace `YOUR_ACCOUNT` with your account or organization.
+Create it once. Every project you connect later reads from it.
 
-Put the data repo in a folder that you can see. In a container or a sandbox,
-`~` is often a folder that is not on your machine.
-
-```bash
-DATA=~/code/agent-config    # a folder you choose and can see
-mkdir -p "$DATA"
-cd "$DATA"
-git init
-git remote add origin https://github.com/YOUR_ACCOUNT/agent-config
-git commit --allow-empty -m "initialize shared agent config"
-```
-
-`init` reads `origin` and
-records it as `dataRepoUpstream`, so later clones find the same source. Point
-it at a repo you can push to. For a local sandbox with no remote, add
-`--no-upstream` to the `init` command in the next step.
+Create an empty private repository on your Git host, for example
+`agent-config`. Use a repository that you can push to. With `gh` installed,
+you can skip this: `capshelf init --new github` in the next step creates the
+repository and connects the project.
 
 ## 3. Connect a project
 
-Bind the project, then look at the shelf:
+Connect the project, then look at the shelf. Replace `YOUR_ACCOUNT` with your
+account or organization:
 
 ```bash
 cd ~/code/my-app
-capshelf init --data "$DATA"
+capshelf init --data https://github.com/YOUR_ACCOUNT/agent-config
 capshelf ls
 ```
 
-A new shelf is empty. Move a skill that this project already has into the
-data repo. Capshelf commits it there and tracks it here:
+`init` clones the data repo into a folder that Capshelf manages, and prints
+the path. It records the URL as `dataRepoUpstream`, so later clones find the
+same source. An empty repository needs a first commit. `init` asks before it
+makes and pushes that commit.
+
+A new shelf is empty. While you fill it alone, push without a pull request:
+
+```bash
+capshelf config promote-mode direct
+```
+
+This setting applies to you, on this machine. The default for a hosted data
+repo is `pr`: `share` and `promote` push a branch and open a pull request.
+See Publishing changes in [`cli.md`](cli.md).
+
+Now move a skill that this project already has into the data repo. Capshelf
+shows the change, asks before it pushes, and tracks the skill here:
 
 ```bash
 capshelf share skills/security-review --to project \
@@ -107,7 +111,7 @@ capshelf status
 
 By default, skills install under `.agents/skills/<name>/`, and Claude sees
 them through `.claude/skills/<name>` symlinks. Use `capshelf init
---claude-only --data <repo>` to write real skill directories directly under
+--claude-only --data <url>` to write real skill directories directly under
 `.claude/skills/`.
 
 ## Two repos, side by side
@@ -116,7 +120,7 @@ After step 3 you have both. A data repo holds items at the top level. A
 project holds `.capshelf/` pins and the installed copies:
 
 ```text
-~/code/agent-config/                 the data repo
+agent-config on your Git host         the data repo
   skills/security-review/SKILL.md
   mcp/github/claude.json
 
@@ -125,19 +129,20 @@ project holds `.capshelf/` pins and the installed copies:
   .agents/skills/security-review/    installed copy
 ```
 
-Capshelf accepts a project's own path as `--data` and reports success. That
-makes the project its own shelf, private to itself. Keep the two separate.
+Capshelf keeps a clone of the data repo under
+`~/.local/share/capshelf/data/`. Do not edit files there. Edit in the project,
+and `promote` sends the change back.
 
 One data repo serves many projects. You can keep more than one, for example
-a work shelf and a personal shelf. Bind each project to the one it needs.
+a work shelf and a personal shelf. Connect each project to the one it needs.
 
 ## Join a data repo that already has items
 
-If your team already has one, skip step 2 and bind to your clone of it:
+If your team already has one, skip step 2 and use its URL:
 
 ```bash
 cd ~/code/my-app
-capshelf init --data <path-to-your-clone>
+capshelf init --data <data-repo-url>
 capshelf status
 ```
 
@@ -155,10 +160,9 @@ there for the first time. `capshelf share` with no item finds untracked
 skills, Pi extensions, subagents, and unmanaged config values. `capshelf
 promote` with no item opens the same kind of picker over the tracked items.
 
-`capshelf init --data <url>` starts a project directly from a data repo URL.
-Plain `capshelf init` connects a fresh clone through its committed
-`dataRepoUpstream`. Both are in Getting started in
-[`docs/cli.md`](cli.md).
+A fresh clone of a project that already uses Capshelf needs no `init`. Run
+`capshelf apply`. It clones the data repo that the project's
+`dataRepoUpstream` names. See A cloned project in [`docs/cli.md`](cli.md).
 
 ## The `.capshelf/` directory
 

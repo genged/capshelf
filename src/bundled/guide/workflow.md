@@ -45,11 +45,12 @@ asks for consent, and nobody on your team reviewed the content — see
 
 When the user asks you to improve a shared (data) item:
 
-1. `capshelf get-path <item>` for the absolute editable path (fragments return canonical data-repo source files; `--output` returns generated outputs for inspection only).
+1. `capshelf get-path <item>` for the absolute editable path. With the capshelf-owned clone, a fragment or subagent returns the file the agent runtime reads, such as `.claude/settings.json`. Never edit files in capshelf's clone of the data repo.
 2. Edit with your Edit/Write tools.
-3. `capshelf status <item>` — should report `drifted_local` (or `source_dirty` for fragments).
+3. `capshelf status <item>` reports `drifted_local`, or for a fragment `changed in the project: ...`.
 4. Decide with the user:
-   - `capshelf promote <item> -m "why"` — push to the data repo. Other projects see `update available` next time they check; nothing auto-changes.
+   - `capshelf promote <item> -m "why"` — send the edit to the data repo. With the capshelf-owned clone this **pushes**: in pr mode a `propose/<kind>-<name>` branch and a pull request, in direct mode the default branch. Show the user `capshelf status <item> --diff` and get permission first, then pass `--yes`, because your session has no terminal to answer the question. In pr mode the lock stays on the default branch: after the merge, run `capshelf update <item>`; after a rejection, `capshelf revert <item>`. Other projects see `update available` next time they check; nothing auto-changes.
+   - For a fragment, `promote` sends only the values that this fragment alone gives. A value that several fragments give stops it with exit 3: show the user the named fragments. `--pick <path>` adds a project-only value.
    - `capshelf keep-local <item> --reason "why"` — intentional project-specific divergence for a copy item (skill or Pi extension).
    - `capshelf revert <item>` — discard the edit, restore from the recorded `sourceCommit`; first show `capshelf status <item> --diff-view installed` and get permission before using `--yes` in a non-interactive run.
 

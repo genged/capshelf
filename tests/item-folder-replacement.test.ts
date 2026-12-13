@@ -23,6 +23,7 @@ import {
 } from "../src/errors";
 import { contentSourceFor } from "../src/item-source";
 import { dataKey, loadLock } from "../src/lock";
+import { NO_UPSTREAM_DEPRECATION } from "../src/deprecations";
 import { materializeLockEntry } from "../src/materialize";
 import {
   CLI_INTEGRATION_TEST_TIMEOUT_MS,
@@ -565,7 +566,7 @@ describe("D7: rm and init", () => {
       await $`rm ${join(project, ".capshelf", "local.json")}`.quiet();
 
       const again = run(["init", "--data", dataRepo, "--no-upstream"]);
-      expect(again.stderr.toString()).toBe("");
+      expect(again.stderr.toString()).toBe(`${NO_UPSTREAM_DEPRECATION}\n`);
       expect(again.exitCode).toBe(0);
       expect(await file(kept).text()).toBe("local\n");
     },

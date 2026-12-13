@@ -20,7 +20,10 @@ or selected-skill edits, run `marketplace sync --target codex --dry-run
 --json`, review source and generated diffs together, then sync and commit them
 together. Sync never stages or commits. If it refuses because an affected
 projection path is dirty, surface every path and get permission before using
-`--yes`. Marketplace mutations do make one local data-repo commit but never push.
+`--yes`. With the capshelf-owned clone, a marketplace mutation commits in a
+worktree and pushes after consent, like `promote`. Ask the user before you
+pass `--yes`. With a data repo path the user chose, it makes one local commit
+and never pushes.
 
 For local handoff, `marketplace plugin pack <name> --target claude --output
 <outside-path>.plugin` builds a Cowork upload, while the data repo itself is

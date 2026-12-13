@@ -1,38 +1,49 @@
 # Team workflow
 
-How a team shares coding-agent capabilities through one data repo: syncing
+How a team shares coding-agent capabilities through one data repo: getting
 teammates' changes, proposing changes through review, and gating project PRs
 in CI. Command-level reference (flags, exit codes, JSON shapes) lives in
 [`docs/cli.md`](cli.md).
 
 ## The team loop
 
-Alice and Bob share `https://github.com/acme/agent-shared`. Both bootstrapped
-their projects against local clones of it; both manifests declare
-`dataRepoUpstream`.
+Alice and Bob share `https://github.com/acme/agent-shared`. Both projects
+declare it as `dataRepoUpstream`. Capshelf keeps one clone of it on each
+machine and never asks them where it is.
 
-Alice, in `~/code/billing`:
+Alice, in `~/code/billing`, edits a skill in her project and proposes it:
 
 ```bash
 capshelf promote security-review -m "add SQLi checklist"
-git -C "$(capshelf data path)" push
 ```
 
-Bob, in `~/code/checkout`:
+In a terminal, `promote` shows the change and asks before it pushes. It
+pushes `propose/skills-security-review`, opens a pull request with `gh`, and
+leaves her lock on `main`. Her project keeps the edit, and `status` shows
+`proposed on propose/skills-security-review`.
+
+A reviewer merges the pull request. Alice runs:
 
 ```bash
 capshelf update security-review
 ```
 
-`update` fetches `origin` first and fast-forwards the current branch only when
-that is safe. If the fetch cannot run or the branch cannot move, `update` prints
-a warning and uses the local clone. To see what changed before you update, run
-`capshelf data sync`, then `capshelf status`. For diverged history, dirty
-worktrees, and a detached HEAD, `data sync` prints the Git commands to run. `promote` never pushes — sharing
-upstream is always an explicit `git push` in the data repo. The full network
-policy is in [`docs/security.md`](security.md).
+`update` fetches first. Her local edit equals her proposal branch, so
+`update` takes the merged version without a question, also when the review
+changed it, and deletes her local branch.
 
-If Bob edits an item locally while someone else has already pushed a newer
+Bob, in `~/code/checkout`, gets the change the same way:
+
+```bash
+capshelf update security-review
+```
+
+If a fetch cannot run, `update` prints a warning and uses the local clone.
+The full network policy is in [`docs/security.md`](security.md).
+
+### When main moved under your edit
+
+If Bob edits an item locally while someone else has already merged a newer
 version of it, `promote` refuses instead of silently clobbering:
 
 ```text
@@ -50,18 +61,27 @@ result with `--diff-view installed` and publishes it with a normal
 still requires human review.
 
 Taking upstream is the option that discards work, so a plain `update` never
-does it. See [`docs/cli.md`](cli.md). Bob reviews the edit, preserves it outside
-the item, then asks for the overwrite by name:
+does it for an edit that was not proposed. See [`docs/cli.md`](cli.md). Bob
+reviews the edit, preserves it outside the item, then asks for the overwrite
+by name:
 
 ```bash
 capshelf status security-review --diff-view installed # the edits to lose
 capshelf update security-review --discard-local
 ```
 
-Add `--local` to both commands for a local-scope copy item; those files are
-outside project Git and are not recoverable from its diff. Step 4 of the
-proposal flow below needs no `--discard-local`: after a promote the installed copy
-matches the lock, so re-pinning to merged history is not a destructive change.
+Add `--local` to both commands for a local-scope copy item. Those files are
+outside project Git and are not recoverable from its diff.
+
+### When the review rejects the proposal
+
+```bash
+capshelf revert security-review       # drop the edit, back to the pinned version
+capshelf keep-local security-review   # keep the edit in this project only
+```
+
+`revert` also deletes the local proposal branch. The pull request and the
+remote branch stay for the reviewers to close.
 
 ## Putting a new item on the shelf
 
@@ -74,92 +94,28 @@ a named invocation runs, so the review rules in this document do not change.
 Both pickers refuse on a non-TTY, so CI must name items explicitly. Row
 rules and scope defaults are in [`docs/cli.md`](cli.md) under The picker.
 
-## Proposing a change upstream (review required, or branch-protected main)
+In pr mode, `share` proposes the new item on `propose/<kind>-<name>`. The
+project does not track the item until the merge. After the merge, run
+`capshelf add <kind>/<name>`: it fetches first and adopts the files you
+already have.
 
-Capshelf never pushes and never creates branches. The data repo is an
-ordinary git clone; branch in it with ordinary git, let `promote` or `share`
-commit on your branch, then push and open a PR with `gh`.
+## Review modes
 
-Locate the bound data repo clone:
-
-```bash
-DATA=$(capshelf data path)
-# fallback for older capshelf binaries:
-#   DATA=$(jq -r .dataRepo .capshelf/local.json)
-```
-
-The examples below assume the data repo's default branch is `main`;
-substitute your repo's actual branch name throughout (`git -C "$DATA"
-symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||'`
-prints it).
-
-1. Start from current upstream and branch in the data repo:
-
-   ```bash
-   capshelf data sync
-   git -C "$DATA" switch -c propose/security-review-sqli origin/main
-   ```
-
-2. Edit the installed item in your project, then promote. The commit lands
-   on your proposal branch; only this project's lock bumps:
-
-   ```bash
-   capshelf get-path security-review     # edit files under this path
-   capshelf promote security-review -m "add SQLi checklist"
-   ```
-
-3. Push the branch and open the PR:
-
-   ```bash
-   git -C "$DATA" push -u origin propose/security-review-sqli
-   gh pr create --repo acme/agent-shared \
-     --head propose/security-review-sqli \
-     --title "security-review: add SQLi checklist" \
-     --body "Promoted from <project>; see capshelf lock for provenance."
-   ```
-
-4. After the PR merges, re-pin to the merged history:
-
-   ```bash
-   git -C "$DATA" switch main
-   capshelf data sync
-   capshelf update security-review
-   ```
-
-   This step matters: until then your lock's `sourceCommit` points at the
-   proposal-branch commit. With squash or rebase merges that commit is not
-   on the default branch and becomes unreachable once the branch is
-   deleted, so teammates' clones (and CI) cannot resolve it — `capshelf
-   status` reports the item as `missing_source_commit` and `--strict`
-   fails. Do not merge a project PR whose lock pins an unmerged proposal
-   commit; the CI gate below fails it with exactly that state.
-
-### Read-only consumers (no push access)
-
-Fork variant:
+Each user picks the promote mode on each machine:
 
 ```bash
-gh repo fork acme/agent-shared --clone=false
-git -C "$DATA" remote add fork git@github.com:bob/agent-shared.git
-git -C "$DATA" switch -c propose/security-review-sqli origin/main
-capshelf promote security-review -m "add SQLi checklist"
-git -C "$DATA" push -u fork propose/security-review-sqli
-gh pr create --repo acme/agent-shared --head bob:propose/security-review-sqli
+capshelf config promote-mode pr       # a branch and a pull request
+capshelf config promote-mode direct   # a push to main
 ```
 
-Capshelf's upstream verification only checks the `origin` remote, so adding
-a `fork` remote is safe, and `data sync` keeps pulling from `origin`.
+A hosted data repo defaults to `pr`. A data repo on disk defaults to
+`direct`. Capshelf does not enforce review for a team: protect the default
+branch on the host. A direct push to a protected branch fails, and the error
+names the command that switches to `pr`.
 
-Patch variant (no GitHub account / air-gapped review):
-
-```bash
-capshelf promote security-review -m "add SQLi checklist"
-git -C "$DATA" format-patch origin/main --stdout > security-review.patch
-# send the patch; the maintainer applies it with `git am`
-```
-
-In both variants your local commit keeps working for this project
-immediately; the lock pins it until you re-pin after the maintainer merges.
+Forks are not supported. A contributor without push access cannot propose
+through capshelf. They can ask for push access, or send the change another
+way.
 
 ## Keep a skill for yourself in a team project
 
@@ -203,34 +159,30 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/genged/capshelf/main/scripts/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Clone the declared data repo
-        run: |
-          UPSTREAM=$(jq -r '.dataRepoUpstream // empty' .capshelf/capshelf.json)
-          if [ -z "$UPSTREAM" ]; then
-            echo "::error::no dataRepoUpstream declared in .capshelf/capshelf.json; the drift gate requires a declared upstream (run: capshelf data upstream <url>)"
-            exit 1
-          fi
-          git clone "$UPSTREAM" "$RUNNER_TEMP/capshelf-data"
-
       - name: Drift gate
-        run: capshelf --data "$RUNNER_TEMP/capshelf-data" status --strict
+        run: capshelf status --strict
 ```
+
+`status` clones `dataRepoUpstream` into the capshelf-owned path, as on a
+laptop. A project with no `dataRepoUpstream` cannot pass the gate: record it
+with `capshelf data upstream <url>`.
 
 Notes:
 
 - `status --strict` exits 4 when any item is neither `ok` nor `kept-local`,
   and when an `ok` item carries a shadow warning. As a PR gate this enforces
   four things at once:
-  1. **Installed files match the lock** — no unreconciled drift.
+  1. **Installed files match the lock**, with no unreconciled drift. An edit with
+     an open proposal is still a local change, so a project PR that carries
+     it fails until the data repo PR is merged and the project runs
+     `capshelf update`. That is intended: the project must not merge content
+     that the data repo review has not approved.
   2. **Every locked `sourceCommit` is reachable in the declared upstream**,
      via the `missing_source_commit` state. A lock pinning an unpushed or
-     squash-orphaned promote commit fails the gate — by design, this
-     enforces "push/merge the data repo before merging the project PR".
-     (Before this state existed, `status` did not check reachability and a
-     squash-orphaned pin with matching content reported `ok`.)
+     squash-orphaned promote commit fails the gate.
   3. **The project is current with upstream** — `update_available` also
      trips `--strict`. Be aware this makes the gate a freshness ratchet:
-     when anyone pushes to the data repo, open PRs go red until they run
+     when anyone merges to the data repo, open PRs go red until they run
      `capshelf update` (or `keep-local`). Teams that want drift-only gating
      without the freshness ratchet need a future `status` flag; capshelf
      deliberately does not ship one yet.
@@ -239,26 +191,28 @@ Notes:
      fails `--strict`.
 - Homebrew is preinstalled on GitHub-hosted ubuntu runners, so
   `brew install genged/tap/capshelf` is an alternative install step.
-- Private data repos: clone with a token
-  (`https://x-access-token:${{ secrets.CAPSHELF_DATA_TOKEN }}@github.com/acme/agent-shared`)
-  or a deploy key. Upstream verification still passes because capshelf
-  strips credentials from remote URLs before comparing against
-  `dataRepoUpstream`.
+- Private data repos: give Git a credential before the gate, for example
+  `git config --global url."https://x-access-token:${{ secrets.CAPSHELF_DATA_TOKEN }}@github.com/".insteadOf "https://github.com/"`.
+  Upstream verification still passes because capshelf strips credentials
+  from remote URLs before comparing against `dataRepoUpstream`. Every fetch
+  and clone runs without a terminal prompt, so a missing credential fails at
+  once.
 - `CI` is set on runners, so capshelf's self-update startup prompt is
   already suppressed; no extra env needed.
-- The gate never needs `data sync`: the clone is fresh. CI is a pure
-  read-only consumer.
 
 ## Fixing `missing_source_commit`
 
 `capshelf status` reports `missing_source_commit` when an item's locked
-`sourceCommit` is not present in the data repo clone being checked:
+`sourceCommit` is not present in the data repo clone being checked. With the
+capshelf-owned clone, `status` and `apply` fetch first when a pinned commit
+is missing, so the state remains only when no remote branch has the commit:
 
 - it was squash- or rebase-merged upstream and the original commit is
-  orphaned — re-pin with `capshelf data sync && capshelf update <item>`
-  (metadata-only when the merged content is identical);
-- or it only exists in another clone (an unpushed promote) — push that
-  clone first, then sync.
+  orphaned: re-pin with `capshelf update <item>` (metadata-only when the
+  merged content is identical);
+- or it only exists in another clone, an unpushed promote from an older
+  capshelf. Run `capshelf data migrate` there, which pushes it to
+  `propose/migrate-<date>`.
 
 ## Fixing `git is not watching <paths>`
 
@@ -269,6 +223,7 @@ overwrite an edit that `git status` cannot report. Clear the bit in the data
 repo, review the change it hid, then retry:
 
 ```bash
+DATA=$(capshelf data path)
 git -C "$DATA" update-index --no-assume-unchanged <path>
 git -C "$DATA" update-index --no-skip-worktree <path>
 ```

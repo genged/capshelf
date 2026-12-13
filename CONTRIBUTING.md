@@ -18,9 +18,8 @@ your `PATH` for the terminal cells.
 
 This repository holds code only. Shared items live in a separate data repo.
 The smoke targets in the `Makefile` each create a temporary data repo, so the
-tests do not depend on a local fixture. For daily development, set
-`CAPSHELF_HOME` to a test data repo, for example `~/code/capshelf-data`. Then
-`init` does not need `--data` each time.
+tests do not depend on a local fixture. For daily development, run
+`bun run src/cli.ts init --new local` in a test project.
 
 To record the demo again, run `./docs/demo/setup.sh`, then `vhs
 docs/demo/demo.tape` from the repository root. The setup script builds a

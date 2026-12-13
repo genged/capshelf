@@ -67,7 +67,10 @@ test(
       const refused = await world.capshelf(project, ["apply", "--json"]);
       expectExit(refused, 6);
       expectOutputContains(refused, "https://example.invalid/shelf");
-      expectRecovery(refused, "capshelf set-data <path>");
+      // With no usable binding, capshelf clones the upstream itself; this
+      // upstream does not resolve, so the clone fails and names its error.
+      expectRecovery(refused, "capshelf could not clone it");
+      expectRecovery(refused, "retry with: capshelf apply");
       expectOutputExcludes(refused, `git -C ${shelf} remote add origin`);
       expectSameState(
         before,

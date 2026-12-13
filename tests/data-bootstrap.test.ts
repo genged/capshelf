@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { $ } from "bun";
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
@@ -120,7 +121,10 @@ describe("resolveDataInput", () => {
       kind: "remote-bootstrap",
       url: "file:///tmp/shared/data",
       upstream: "file:///tmp/shared/data",
-      clonePath: clonePath("localhost", "tmp", "shared", "data"),
+      clonePath: clonePath(
+        "local",
+        `data-${createHash("sha256").update("file:///tmp/shared/data").digest("hex").slice(0, 8)}`,
+      ),
     });
   });
 

@@ -104,7 +104,9 @@ export function describe(r: StatusRow, dataRepo: string | null): string {
     case "drifted_and_upstream_dirty":
       return "drifted + data repo has uncommitted changes for this item";
     case "output_drift":
-      return "generated output drifted — run: capshelf apply";
+      return (
+        projectEditLabel(r) ?? "generated output drifted — run: capshelf apply"
+      );
     case "source_dirty_and_output_drift":
       return "generated output drifted + data repo has uncommitted fragment changes";
     case "kept-local":
@@ -114,14 +116,29 @@ export function describe(r: StatusRow, dataRepo: string | null): string {
   }
 }
 
+function projectEditLabel(r: StatusRow): string | null {
+  const edits = r.fragmentEdits ?? [];
+  const ambiguous = r.fragmentAmbiguousEdits ?? [];
+  if (edits.length === 0 && ambiguous.length === 0) return null;
+  const parts = [
+    ...edits,
+    ...ambiguous.map((edit) => `${edit} (several fragments)`),
+  ];
+  if (r.proposedOn) {
+    return `changed in the project: ${parts.join(", ")} · proposed on ${r.proposedOn}`;
+  }
+  return `changed in the project: ${parts.join(", ")} — promote to share, apply to drop`;
+}
+
 function driftDescription(r: StatusRow): string {
+  const proposed = r.proposedOn ? ` · proposed on ${r.proposedOn}` : "";
   const differences = r.installDifferences ?? [];
   if (differences.length === 0) {
-    return `drifted (current ${shortIdentity(r.currentSha ?? "missing")})`;
+    return `drifted (current ${shortIdentity(r.currentSha ?? "missing")})${proposed}`;
   }
   const kinds = [...new Set(differences.map((d) => d.kind))].join(", ");
   const count = differences.length;
-  return `drifted (${count} ${count === 1 ? "file" : "files"}: ${kinds})`;
+  return `drifted (${count} ${count === 1 ? "file" : "files"}: ${kinds})${proposed}`;
 }
 
 export interface FormatStatusHumanInput {

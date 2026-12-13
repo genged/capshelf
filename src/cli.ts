@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { registerConfig } from "./commands/config";
+import { buildDataMigrate } from "./commands/data-migrate";
 import { Command, CommanderError, type CommandOptions } from "commander";
 import { CLI_VERSION } from "./bundled";
 import { registerAgentGuide } from "./commands/agent-guide";
@@ -54,7 +56,7 @@ export function createProgram(): Command {
     .version(CLI_VERSION)
     .option(
       "-d, --data <path>",
-      `override data repo with a local path (resolution: --data > .capshelf/local.json > $${HOME_ENV}, no implicit default); remote data repo URLs are accepted by init only`,
+      `deprecated: override the data repo with a local path (resolution: --data > .capshelf/local.json > $${HOME_ENV} > the capshelf-owned clone of dataRepoUpstream); remote data repo URLs are accepted by init only`,
     );
 
   program.hook("preAction", printSystemPinNotices);
@@ -80,16 +82,20 @@ export function createProgram(): Command {
   registerUi(program);
   registerValidate(program);
   registerAgentGuide(program);
+  registerConfig(program);
 
   // The old top-level names (set-data, data-path, sync-data, set-upstream) stay
   // as hidden aliases so existing scripts keep working.
   const data = program
     .command("data")
-    .description("bind, inspect, sync, or set the upstream of the data repo");
+    .description(
+      "inspect, migrate, or set the upstream of the data repo (bind and sync are deprecated)",
+    );
   addPreparedCommand(data, buildSetData("bind"));
   addPreparedCommand(data, buildDataPath("path"));
   addPreparedCommand(data, buildSyncData("sync"));
   addPreparedCommand(data, buildSetUpstream("upstream"));
+  addPreparedCommand(data, buildDataMigrate("migrate"));
   addPreparedCommand(program, buildSetData("set-data"), { hidden: true });
   addPreparedCommand(program, buildDataPath("data-path"), { hidden: true });
   addPreparedCommand(program, buildSyncData("sync-data"), { hidden: true });

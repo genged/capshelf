@@ -1,4 +1,8 @@
 import type { Command } from "commander";
+import { proposalFor, removeFinishedProposal } from "../proposal-state";
+import { isOwnedClone, syncOwnedClone } from "../owned-clone";
+import { syncWarning } from "../data-sync";
+import { globalOpts } from "../global-options";
 import { join } from "node:path";
 import { homeRelative } from "../paths";
 import { loadProjectContext } from "../command-context";
@@ -423,9 +427,25 @@ async function loadAddContext(
     dataRepo: dataRepo === undefined,
   });
   const localConfig = await loadLocalConfig(base.project);
+  const resolved = dataRepo ?? base.dataRepo!;
+  // `add` picks from the current shelf, so the owned clone is fetched first,
+  // for example to find an item whose pull request was just merged.
+  if (
+    dataRepo === undefined &&
+    globalOpts(cmd).data === undefined &&
+    isOwnedClone(base.manifest, resolved)
+  ) {
+    const report = await syncOwnedClone(resolved).catch(() => null);
+    const warning = report === null ? null : syncWarning(report);
+    if (report === null || warning !== null) {
+      console.error(
+        `⚠ ${warning ?? "could not fetch the data repo"}; using the local copy`,
+      );
+    }
+  }
   return {
     ...base,
-    dataRepo: dataRepo ?? base.dataRepo!,
+    dataRepo: resolved,
     localConfig,
     local: opts.local ?? false,
     memo,
@@ -842,6 +862,18 @@ export async function installDataItem(
       // point cannot be deleted, so treat it as empty.
       adoptMatchingInstall =
         (await matchesPinnedInstall(ctx, item, conflict, pin)) ||
+        // A share in pr mode left the files untracked; after the merge they
+        // are this machine's proposal, which review may have changed.
+        (
+          await proposalFor({
+            project: ctx.project,
+            dataRepo: ctx.dataRepo,
+            manifest: ctx.manifest,
+            kind: item.kind,
+            name: item.name,
+            scope: ctx.local ? "local" : "project",
+          })
+        )?.matchesLocal === true ||
         (conflict ===
           installedPath(
             ctx.project,
@@ -939,6 +971,12 @@ export async function installDataItem(
     await saveManifest(project, manifest);
     await saveLock(project, writableLock);
   }
+  await removeFinishedProposal({
+    dataRepo: ctx.dataRepo,
+    manifest: ctx.manifest,
+    kind: item.kind,
+    name: item.name,
+  });
 
   return {
     sha: pin.sourcePinDigest,

@@ -1,7 +1,12 @@
 import type { Command } from "commander";
 import { existsSync } from "node:fs";
-import { DEFAULT_INSTALL_MODE, homeRelative, initProjectRoot } from "../paths";
-import { resolveDataRepo, resolveDataRepoOptional } from "../data-repo";
+import {
+  DEFAULT_INSTALL_MODE,
+  homeRelative,
+  initProjectRoot,
+  normalizePath,
+} from "../paths";
+import { resolveDataRepo, resolveDataRepoSource } from "../data-repo";
 import type { InstallMode } from "../paths";
 import { ensureClone, resolveDataInput } from "../data-bootstrap";
 import { LOCAL_CONFIG_FILE, METADATA_DIR } from "../identity";
@@ -36,8 +41,31 @@ import type { RuntimeWarning } from "../runtime-warnings";
 import { runInteractiveAdd } from "./add";
 import type { InteractiveAddSummary } from "./add";
 import { pickUnavailableMessage } from "../pick";
+import { NO_UPSTREAM_DEPRECATION } from "../deprecations";
+import { rmTreeWithRetries } from "../fs-utils";
+import { dirname } from "node:path";
+import {
+  DEFAULT_DATA_REPO_NAME,
+  cloneHasCommit,
+  confirmOrRefuse,
+  createGithubRepo,
+  createLocalBareRepo,
+  defaultLocalRepoDir,
+  seedEmptyClone,
+} from "../data-create";
+import { askQuestion, confirmationContext } from "../destructive-change";
+import { isPromoteMode, setPromoteMode } from "../user-config";
+import { manifestUpstream } from "../owned-clone";
+import type { PromoteMode } from "../user-config";
 
 interface InitOptions {
+  new?: string | true;
+  name?: string;
+  repoDir?: string;
+  owner?: string;
+  public?: boolean;
+  mode?: string;
+  yes?: boolean;
   data?: string;
   dataDir?: string;
   claudeOnly?: boolean;
@@ -51,6 +79,8 @@ interface BootstrapInfo {
   upstream: string;
   clonePath: string;
   cloned: boolean;
+  seeded?: boolean;
+  created?: { where: "local" | "github"; mode: PromoteMode };
 }
 
 export function registerInit(program: Command): void {
@@ -59,6 +89,19 @@ export function registerInit(program: Command): void {
     .description(
       "initialize capshelf for the current project (binds a data repo and installs system items without overwriting untracked targets)",
     )
+    .option(
+      "--new [where]",
+      "create a new data repo: local (a repo on this machine) or github",
+    )
+    .option("--name <name>", "name of the new data repo (with --new)")
+    .option(
+      "--repo-dir <path>",
+      "where --new local creates the repo (default under $XDG_DATA_HOME/capshelf/repos)",
+    )
+    .option("--owner <owner>", "GitHub owner for --new github")
+    .option("--public", "make the --new github repository public")
+    .option("--mode <mode>", "promote mode on this machine: pr or direct")
+    .option("--yes", "answer yes to the questions before an outward write")
     .option(
       "--data <path|url>",
       "local data repo path or remote data repo URL to bind this project to",
@@ -96,7 +139,22 @@ export function registerInit(program: Command): void {
       const installMode = resolveInstallMode(manifest.installMode, opts);
       const lock = await loadLock(project);
 
-      const input = opts.data ?? globalOpts(cmd).data;
+      // Parsed first: an invalid mode must stop init before it creates or
+      // clones anything.
+      const requestedMode =
+        opts.mode === undefined ? undefined : parseMode(opts.mode);
+      let created: BootstrapInfo["created"];
+      let input = opts.data ?? globalOpts(cmd).data;
+      if (opts.new !== undefined) {
+        if (input !== undefined) {
+          throw new PreconditionError(
+            "--new and --data cannot be used together",
+          );
+        }
+        const made = await createNewDataRepo(opts);
+        input = made.upstream;
+        created = { where: made.where, mode: made.mode };
+      }
       let dataRepo: string;
       let bootstrap: BootstrapInfo | undefined;
       if (input !== undefined) {
@@ -110,12 +168,22 @@ export function registerInit(program: Command): void {
             resolved.clonePath,
             resolved.upstream,
           );
+          const seeded = await seedIfEmpty(
+            resolved.clonePath,
+            resolved.upstream,
+            opts,
+            created !== undefined,
+            cloned,
+          );
           bootstrap = {
             url: resolved.url,
             upstream: resolved.upstream,
             clonePath: resolved.clonePath,
             cloned,
+            ...(seeded && { seeded }),
+            ...(created && { created }),
           };
+          if (created) await setPromoteMode(resolved.upstream, created.mode);
           dataRepo = await resolveDataRepo({
             override: resolved.clonePath,
             manifest,
@@ -134,7 +202,10 @@ export function registerInit(program: Command): void {
           });
         }
       } else {
-        const resolved = await resolveDataRepoOptional({ manifest, project });
+        // The owned clone is reused below, by the bootstrap path, which
+        // reports what it found.
+        const found = await resolveDataRepoSource({ manifest, project });
+        const resolved = found.source === "owned" ? null : found.path;
         if (resolved !== null) {
           if (opts.dataDir !== undefined) {
             throw new PreconditionError(
@@ -178,9 +249,18 @@ export function registerInit(program: Command): void {
       await assertDataRepoRoot(dataRepo);
 
       manifest.installMode = installMode;
-      const upstream = await initUpstream(dataRepo, opts);
+      const upstream = await initUpstream(dataRepo, opts, bootstrap?.upstream);
       if (upstream) manifest.dataRepoUpstream = upstream;
       else delete manifest.dataRepoUpstream;
+      if (requestedMode !== undefined && created === undefined) {
+        const recorded = manifestUpstream(manifest);
+        if (recorded === null) {
+          throw new PreconditionError(
+            "--mode needs a data repo URL, and this project records none",
+          );
+        }
+        await setPromoteMode(recorded, requestedMode);
+      }
 
       for (const item of SYSTEM_ITEMS) {
         const key = systemKey(item.kind, item.name);
@@ -445,13 +525,22 @@ function assertUpstreamFlagMatchesBootstrap(
 async function initUpstream(
   dataRepo: string,
   opts: InitOptions,
+  bootstrapUpstream: string | undefined,
 ): Promise<string | null> {
   if (hasUpstreamFlag() && hasNoUpstreamFlag()) {
     throw new PreconditionError(
       "--upstream and --no-upstream cannot be used together",
     );
   }
-  if (opts.upstream === false) return null;
+  if (opts.upstream === false) {
+    if (opts.json !== true) console.error(NO_UPSTREAM_DEPRECATION);
+    return null;
+  }
+  // A cloned URL is the upstream, also a file:// URL of a repo on this
+  // machine: capshelf owns the clone and finds it again from the URL.
+  if (bootstrapUpstream !== undefined && !opts.upstream) {
+    return bootstrapUpstream;
+  }
   if (opts.upstream) {
     const normalized = normalizeRemoteUrl(opts.upstream);
     if (!normalized)
@@ -463,7 +552,10 @@ async function initUpstream(
   }
 
   const origin = await originRemoteUrl(dataRepo);
-  const normalized = origin ? normalizeRemoteUrl(origin) : null;
+  // A file:// origin names a data repo on disk, which is a URL too.
+  const normalized = origin
+    ? normalizeRemoteUrl(origin, { allowFileUrls: true })
+    : null;
   if (normalized) return normalized;
 
   throw new PreconditionError(
@@ -513,4 +605,124 @@ function resolveInstallMode(
 ): InstallMode {
   if (opts.claudeOnly) return "claude-only";
   return manifestMode ?? DEFAULT_INSTALL_MODE;
+}
+
+function parseMode(value: string): PromoteMode {
+  if (!isPromoteMode(value)) {
+    throw new PreconditionError(`--mode must be pr or direct, got ${value}`);
+  }
+  return value;
+}
+
+function interactive(opts: InitOptions): boolean {
+  const context = confirmationContext();
+  return opts.json !== true && context.stdinIsTTY && context.stderrIsTTY;
+}
+
+async function chooseWhere(opts: InitOptions): Promise<"local" | "github"> {
+  if (opts.new === "local" || opts.new === "github") return opts.new;
+  if (opts.new !== true) {
+    throw new PreconditionError(
+      `--new must be local or github, got ${opts.new}`,
+    );
+  }
+  if (!interactive(opts)) {
+    throw new PreconditionError(
+      "--new needs a terminal to ask where the data repo lives",
+      { hint: "pass --new local or --new github" },
+    );
+  }
+  const answer = await askQuestion(
+    "where should the shared config live?\n  1) only on this machine\n  2) on GitHub\n> ",
+  );
+  const choice = answer.trim();
+  if (choice === "1" || choice === "local") return "local";
+  if (choice === "2" || choice === "github") return "github";
+  throw new PreconditionError(`not a choice: ${choice}`);
+}
+
+async function createNewDataRepo(opts: InitOptions): Promise<{
+  upstream: string;
+  where: "local" | "github";
+  mode: PromoteMode;
+}> {
+  const where = await chooseWhere(opts);
+  const name = opts.name ?? DEFAULT_DATA_REPO_NAME;
+  if (where === "local") {
+    let dir = opts.repoDir
+      ? normalizePath(opts.repoDir)
+      : defaultLocalRepoDir(name);
+    if (opts.repoDir === undefined && interactive(opts)) {
+      const answer = (await askQuestion(`data repo path [${dir}]: `)).trim();
+      if (answer.length > 0) dir = normalizePath(answer);
+    }
+    const upstream = await createLocalBareRepo(dir);
+    console.error(`created data repo ${dir}`);
+    return {
+      upstream,
+      where,
+      mode: opts.mode === undefined ? "direct" : parseMode(opts.mode),
+    };
+  }
+  const visibility = opts.public === true ? "public" : "private";
+  const full = opts.owner ? `${opts.owner}/${name}` : name;
+  const allowed = await confirmOrRefuse({
+    question: `create the ${visibility} GitHub repository ${full} with gh?`,
+    yes: opts.yes === true,
+    json: opts.json === true,
+    refusal: `not creating the GitHub repository ${full} without consent`,
+  });
+  if (!allowed)
+    throw new PreconditionError("init cancelled; nothing was created");
+  let mode: PromoteMode;
+  if (opts.mode !== undefined) mode = parseMode(opts.mode);
+  else if (interactive(opts)) {
+    const answer = (
+      await askQuestion("who will use it?\n  1) just me\n  2) a team\n> ")
+    ).trim();
+    mode = answer === "1" ? "direct" : "pr";
+  } else mode = "pr";
+  const upstream = await createGithubRepo({
+    name,
+    ...(opts.owner !== undefined && { owner: opts.owner }),
+    visibility,
+  });
+  console.error(`created ${upstream}`);
+  return { upstream, where, mode };
+}
+
+/**
+ * An empty upstream has nothing to pin. A repo that `--new` just made is
+ * seeded without a question; any other empty remote gets one, because the
+ * push is a write to a shared place.
+ */
+async function seedIfEmpty(
+  clone: string,
+  upstream: string,
+  opts: InitOptions,
+  justCreated: boolean,
+  justCloned: boolean,
+): Promise<boolean> {
+  if (await cloneHasCommit(clone)) return false;
+  if (!justCreated) {
+    let allowed = false;
+    try {
+      allowed = await confirmOrRefuse({
+        question: `the data repo ${upstream} is empty. make the first commit and push it?`,
+        yes: opts.yes === true,
+        json: opts.json === true,
+        refusal: `the data repo ${upstream} is empty, and the first commit needs consent`,
+      });
+    } finally {
+      // An empty clone that this run made would block the next try.
+      if (!allowed && justCloned) {
+        await rmTreeWithRetries(clone, { root: dirname(clone) });
+      }
+    }
+    if (!allowed) {
+      throw new PreconditionError("init cancelled; nothing was pushed");
+    }
+  }
+  await seedEmptyClone(clone);
+  return true;
 }

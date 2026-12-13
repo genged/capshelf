@@ -4,13 +4,14 @@ Always check the current surface with `capshelf --help` and `capshelf <verb> --h
 
 | verb | purpose |
 |---|---|
-| `init` | initialize a new project or onboard a fresh clone without `.capshelf/local.json`; never use it to reinstall or rebind an initialized machine |
-| `data bind` / `data upstream` / `data path` | inspect or change the explicit data-repo binding |
+| `init` | initialize a new project: `--new local\|github` creates the data repo, `--data <url>` connects an existing one. A fresh clone of a project needs only `apply`. Never use `init` to reinstall or rebind an initialized machine |
+| `data upstream` / `data path` / `data migrate` | change the committed upstream (a repo on this machine moves with its history), print the clone path, or move a project from a path the user chose to the capshelf-owned clone |
+| `config promote-mode [pr\|direct]` | show or set how `promote` publishes for this data repo, for this user on this machine |
 | `ls` / `show` / `search` / `status` | inspect and discover (all support `--json`; `ls` and `status` include user-level runtime skills by default, `--user` narrows to them only) |
 | `add` / `rm` / `apply` / `update` / `revert` | converge the project on its locks |
 | `lock migrate` | one-time conversion of this project's locks to version 5; required before any lock-writing command works on an older project |
 | `share` / `move` / `promote` / `keep-local` | flow content and intent between project and data repo |
-| `data sync [--json]` | explicitly fetch the bound data repo's origin and fast-forward when safe. Run it to see teammates' changes before an update, then `capshelf status` to see `update_available`. It exits 3 if the project's own files can select the data repo. If you trust that repository, pass `--data <path>` |
+| `data bind` / `data sync` | deprecated: bind a clone that the user chose, and fetch it. `update` fetches first instead |
 | `add <url>` / `status --check-upstream` | pull a skill or a whole plugin from a repository outside your shelf, and check tracked repositories for movement. See `capshelf agent-guide remote-skills` |
 | `get-path` | print the editable path for an item; use `--target claude|codex` for multi-target subagents |
 | `validate [<item>] [--here] [--strict] [--json]` | lint skills and write nothing. Without `--here`, it checks the skills in the data repo working tree. With `--here`, it checks the copies installed in this project. A failed check exits 4. With `--strict`, a warning also exits 4 |
@@ -19,11 +20,16 @@ Always check the current surface with `capshelf --help` and `capshelf <verb> --h
 | `self-update` | update the Homebrew-installed binary (not project pins) |
 | `marketplace ...` | author, validate, sync, and package data-repo Claude/Cowork or Codex plugin catalogs; never installs runtime plugins |
 
-Six surfaces touch the network and no others: the `init` bootstrap clone,
-`data sync`, the fetch at the start of `update`, `self-update`,
+Network use with the capshelf-owned clone:
+
+- `init` clones or creates the data repo.
+- Any command that needs the data repo clones it when it is missing.
+- `update` and `add` fetch first.
+- `apply` and `status` fetch only a pinned commit that the clone lacks.
+- `promote`, `share`, and the `marketplace` mutations fetch, then push after
+  consent.
+
+Other network use: `self-update`,
 `capshelf add <url>` (including `--list`), and `capshelf status
---check-upstream`. A URL on the command line is the only thing that makes `add`
-networked. `update` does not fetch a data repo that the project's own files can
-select.
-`apply`, `rm`, `promote`, and a bare `status` never open a connection,
-whatever the project holds.
+--check-upstream`. `apply --offline`, `status --offline`, and
+`update --offline` do not fetch. `rm` never opens a connection.

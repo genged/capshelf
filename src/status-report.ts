@@ -1,3 +1,6 @@
+import { fragmentProposalMatches, proposalFor } from "./proposal-state";
+import { fragmentProjectEdits } from "./fragment-project-edits";
+import { describeChange } from "./fragment-attribution";
 import { GitReadMemo } from "./git-read-memo";
 /**
  * The command and the web UI share this function so a dashboard row is always
@@ -62,6 +65,7 @@ import {
   type FragmentContributionState,
   type FragmentOutputPlan,
   type FragmentTarget,
+  isFragmentKind,
 } from "./fragments";
 import {
   deriveNeedsState,
@@ -608,6 +612,59 @@ export async function buildStatusReport(
         ...(ref !== undefined && { ref }),
       })),
     );
+  }
+
+  for (const row of rows) {
+    if (
+      dataRepo &&
+      row.source === "data" &&
+      row.state === "output_drift" &&
+      isFragmentKind(row.kind)
+    ) {
+      try {
+        const { edits, ambiguous } = await fragmentProjectEdits({
+          project,
+          dataRepo,
+          manifest: input.manifest,
+          lock: row.scope === "local" ? localLock : projectLock,
+          kind: row.kind,
+          name: row.name,
+        });
+        const described = edits.flatMap((edit) =>
+          edit.changes.map(describeChange),
+        );
+        if (described.length > 0) row.fragmentEdits = described;
+        const proposal = await fragmentProposalMatches({
+          project,
+          dataRepo,
+          manifest: input.manifest,
+          lock: row.scope === "local" ? localLock : projectLock,
+          kind: row.kind,
+          name: row.name,
+        });
+        if (proposal?.matches === true) row.proposedOn = proposal.branch;
+        if (ambiguous.length > 0) {
+          row.fragmentAmbiguousEdits = ambiguous.map(describeChange);
+        }
+      } catch {
+        // The row keeps its plain drift state; `promote` reports the reason.
+      }
+    }
+    if (
+      row.source !== "data" ||
+      (row.state !== "drifted_local" && row.state !== "drifted_and_update")
+    ) {
+      continue;
+    }
+    const proposal = await proposalFor({
+      project,
+      dataRepo,
+      manifest: input.manifest,
+      kind: row.kind,
+      name: row.name,
+      scope: row.scope,
+    });
+    if (proposal?.matchesLocal === true) row.proposedOn = proposal.branch;
   }
 
   const invocations = rows.some((row) => row.kind === "skills")

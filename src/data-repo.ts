@@ -12,6 +12,12 @@ import type { Manifest } from "./manifest";
 import { normalizePath } from "./paths";
 import { RepoReads } from "./repo-reads";
 import { verifyDataRepoUpstream } from "./upstream-check";
+import { HOME_ENV_DEPRECATION } from "./deprecations";
+import {
+  ensureOwnedClone,
+  manifestUpstream,
+  ownedClonePath,
+} from "./owned-clone";
 
 // Lives here, not in paths.ts, because it depends on
 // manifest/local-config/upstream-check; this keeps paths.ts a leaf and avoids
@@ -23,9 +29,14 @@ interface ResolveOpts {
   project?: string;
   /** Shares the Git reads of one observation. Omitted, each call reads. */
   reads?: RepoReads;
+  /**
+   * Clone the upstream into the owned path when no clone is there. Only a
+   * command that needs the data repo asks for this.
+   */
+  clone?: boolean;
 }
 
-type CandidateSource = "override" | "local" | "env";
+export type CandidateSource = "override" | "local" | "env" | "owned";
 
 interface DataRepoCandidate {
   path: string;
@@ -38,14 +49,17 @@ interface DataRepoCandidate {
 
 interface RejectedBinding {
   path: string;
-  source: Exclude<CandidateSource, "override">;
+  source: Exclude<CandidateSource, "override" | "owned">;
   reason: "does not exist" | "is not a Git repository";
 }
 
 interface Resolution {
   path: string | null;
+  source: CandidateSource | null;
   rejected: RejectedBinding | null;
 }
+
+let homeEnvWarned = false;
 
 async function candidateDataRepo(
   opts: ResolveOpts,
@@ -63,7 +77,17 @@ async function candidateDataRepo(
     }
   }
   const home = process.env[HOME_ENV];
-  if (home) return { path: normalizePath(home), source: "env" };
+  if (home) {
+    if (!homeEnvWarned) {
+      homeEnvWarned = true;
+      console.error(HOME_ENV_DEPRECATION);
+    }
+    return { path: normalizePath(home), source: "env" };
+  }
+  const upstream = manifestUpstream(opts.manifest);
+  if (upstream !== null) {
+    return { path: ownedClonePath(upstream), source: "owned" };
+  }
   return null;
 }
 
@@ -74,8 +98,21 @@ async function candidateDataRepo(
  */
 async function resolveBinding(opts: ResolveOpts): Promise<Resolution> {
   const candidate = await candidateDataRepo(opts);
-  if (candidate === null) return { path: null, rejected: null };
+  if (candidate === null) return { path: null, source: null, rejected: null };
   const reads = opts.reads ?? new RepoReads();
+  if (candidate.source === "owned") {
+    if (!existsSync(candidate.path)) {
+      if (opts.clone !== true) {
+        return { path: null, source: null, rejected: null };
+      }
+      await cloneOwned(opts.manifest, null);
+    } else if (opts.manifest) {
+      await verifyDataRepoUpstream(candidate.path, opts.manifest, (repo) =>
+        reads.originRemoteUrl(repo),
+      );
+    }
+    return { path: candidate.path, source: "owned", rejected: null };
+  }
   const present = existsSync(candidate.path);
   if (present && (await reads.isGitRepo(candidate.path))) {
     if (opts.manifest) {
@@ -83,22 +120,74 @@ async function resolveBinding(opts: ResolveOpts): Promise<Resolution> {
         reads.originRemoteUrl(repo),
       );
     }
-    return { path: candidate.path, rejected: null };
+    return { path: candidate.path, source: candidate.source, rejected: null };
   }
   // A recorded binding with no clone is treated as no binding, routing to the
   // clone-and-rebind repair; a `--data` path is returned as-is so
   // `assertDataRepoRoot` names the wrong path.
   if (candidate.source === "override") {
-    return { path: candidate.path, rejected: null };
+    return { path: candidate.path, source: "override", rejected: null };
+  }
+  // A stale recorded binding falls back to the owned clone of the declared
+  // upstream, which needs no binding.
+  const upstream = manifestUpstream(opts.manifest);
+  if (upstream !== null) {
+    const owned = ownedClonePath(upstream);
+    if (existsSync(owned) || opts.clone === true) {
+      if (!existsSync(owned)) {
+        await cloneOwned(opts.manifest, {
+          path: candidate.path,
+          source: candidate.source,
+          reason: present ? "is not a Git repository" : "does not exist",
+        });
+      } else if (opts.manifest) {
+        await verifyDataRepoUpstream(owned, opts.manifest, (repo) =>
+          reads.originRemoteUrl(repo),
+        );
+      }
+      return { path: owned, source: "owned", rejected: null };
+    }
   }
   return {
     path: null,
+    source: null,
     rejected: {
       path: candidate.path,
       source: candidate.source,
       reason: present ? "is not a Git repository" : "does not exist",
     },
   };
+}
+
+/**
+ * A failed clone leaves the project with no usable data repo, the same state
+ * as no binding, so it exits the same way and names the clone error.
+ */
+async function cloneOwned(
+  manifest: Manifest | null | undefined,
+  rejected: RejectedBinding | null,
+): Promise<void> {
+  const upstream = manifestUpstream(manifest);
+  if (upstream === null) throw new Error("owned clone without upstream");
+  try {
+    await ensureOwnedClone(upstream);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const fact = rejected
+      ? `recorded data repo ${rejected.path} (from ${
+          rejected.source === "local"
+            ? `${METADATA_DIR}/${LOCAL_CONFIG_FILE}`
+            : `$${HOME_ENV}`
+        }) ${rejected.reason}.\n`
+      : "";
+    throw new DataRepoNotConfiguredError(
+      "no data repo configured for this project.\n" +
+        fact +
+        `upstream (per ${METADATA_DIR}/${MANIFEST_FILE}): ${upstream}\n\n` +
+        `capshelf could not clone it:\n  ${detail.split("\n").join("\n  ")}\n\n` +
+        `  retry with: ${PRODUCT_NAME} apply`,
+    );
+  }
 }
 
 function noConfigMessage(
@@ -117,11 +206,7 @@ function noConfigMessage(
       "no data repo configured for this project.\n" +
       fact +
       `upstream (per ${METADATA_DIR}/${MANIFEST_FILE}): ${manifest.dataRepoUpstream}\n\n` +
-      "  1. clone it somewhere you control:\n" +
-      `       git clone ${manifest.dataRepoUpstream} <path>\n` +
-      "  2. point capshelf at it:\n" +
-      `       ${PRODUCT_NAME} set-data <path>\n` +
-      "  3. retry:\n" +
+      "  run any command that needs the data repo, and capshelf clones the upstream:\n" +
       `       ${PRODUCT_NAME} apply`
     );
   }
@@ -149,7 +234,7 @@ function noConfigMessage(
  * repository.
  */
 export async function resolveDataRepo(opts: ResolveOpts): Promise<string> {
-  const { path, rejected } = await resolveBinding(opts);
+  const { path, rejected } = await resolveBinding({ clone: true, ...opts });
   if (path !== null) return path;
   throw new DataRepoNotConfiguredError(
     noConfigMessage(opts.manifest, rejected),
@@ -160,4 +245,12 @@ export async function resolveDataRepoOptional(
   opts: ResolveOpts,
 ): Promise<string | null> {
   return (await resolveBinding(opts)).path;
+}
+
+/** Also names which binding selected the clone. */
+export async function resolveDataRepoSource(
+  opts: ResolveOpts,
+): Promise<{ path: string | null; source: CandidateSource | null }> {
+  const { path, source } = await resolveBinding(opts);
+  return { path, source };
 }
