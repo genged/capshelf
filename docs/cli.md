@@ -153,6 +153,9 @@ Supported forms are full remote URLs: `https://host/owner/repo[.git]`,
 `file:///path/to/repo.git`. Shorthand such as `owner/repo` or
 `github:owner/repo` is rejected.
 
+`init` refuses a URL that carries a user name with a password or a token; an
+`ssh://git@host` user name is accepted.
+
 The selected layout is stored in `.capshelf/capshelf.json` as `installMode`.
 `--claude-only` installs directly under `.claude/` without `.agents` symlinks.
 `--mode pr|direct` sets the promote mode on this machine. See Publishing
