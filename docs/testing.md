@@ -1,7 +1,7 @@
 # Testing
 
-Capshelf has four test layers. Each one owns a different boundary, and no
-layer replaces another.
+Capshelf has four test layers and one model layer. Each one owns a
+different boundary, and no layer replaces another.
 
 | Layer | Location | What it drives | What it proves |
 |---|---|---|---|
@@ -9,6 +9,7 @@ layer replaces another.
 | Integration | `tests/` | Modules and the CLI entry point in process | Wiring, fault injection, and coverage |
 | Smoke | `scripts/smoke-*.sh` | `bun run src/cli.ts` | Command workflows from source, including `scripts/smoke-remote.sh` for remote skills |
 | End-to-end | `e2e/` | One compiled executable | The packaged program a user installs |
+| Model | `tla/` | TLC, the TLA+ model checker | Every order of steps of a protocol, inside small bounds |
 
 Every layer needs the web UI bundle, because the CLI entry point imports it.
 `bun install` builds it, and `bun run test` and `bun run build` build it
@@ -374,11 +375,91 @@ without a rule. No rule was added for a problem that the TypeScript compiler rep
 a redeclared name or unreachable code. `bun check` reports those. `bun lint` has no language server in Bun 1.5.0, so an editor shows
 no lint findings.
 
+## The model layer
+
+`tla/` holds TLA+ models of protocols where the order of steps decides the
+result. Examples are locks, saves that merge, file moves that can fail part
+way, and Git branches that two processes change. A test runs one order of steps. TLC
+runs every order of steps, inside the bounds of a config, such as 3
+processes and 2 crashes. A model does not prove that the code matches it. A
+test proves that, so a bug that a model finds gets a test that reproduces it
+with the real code.
+
+```text
+tla/
+  CloneLock.tla              one spec per protocol
+  configs/CloneLock.code.cfg one config per claim: constants and invariants
+  models.json                the claim of each config, and the source
+                             files that each spec covers
+scripts/check-tla.ts         runs TLC and compares each result with its claim
+```
+
+Each check in `tla/models.json` has a role:
+
+| Role | Expect | Meaning |
+|---|---|---|
+| `code` | `holds` | The model of the code as it is. A violation is a bug |
+| `old-code` | `violates` | The code before a fix. The model must still find the bug |
+| `open-bug` | `violates` | A bug in the code that is not fixed yet |
+| `limit` | `violates` | A documented limit that the code accepts |
+| `candidate-fix` | `holds` | A fix that is not in the code yet |
+
+A check that expects a violation shows that the invariants of the model can
+fail. Without one, an edit that makes the invariants always true leaves every
+check passing. So every model must have at least one, and the runner refuses
+a model without one.
+
+Run the models:
+
+```sh
+bun run check:tla                       # every check, about 25 s
+bun scripts/check-tla.ts --changed main # the models that cover files changed since main
+bun scripts/check-tla.ts --model CloneLock
+bun scripts/check-tla.ts --list         # the models and the files they cover
+```
+
+TLC needs Java 11 or later. The runner downloads the TLC jar that
+`tla/models.json` pins, checks its SHA-256, and keeps it in
+`~/.cache/capshelf-dev/`. `CAPSHELF_TLA2TOOLS_JAR` names a jar to use
+instead, which must have the same SHA-256. TLC writes its state files to a
+temporary folder, which the runner removes. The runner exits 1 when a
+result differs from its claim and prints the TLC trace. It exits 2 when Java
+or the jar is missing. It also exits 2 when `tla/models.json` and the files
+disagree. Examples are a spec or a config that is not listed, and a covered
+file that does not exist.
+
+Time: each TLC run starts a JVM, which takes about 0.9 s. On a VM with 2
+CPUs, the 16 checks take 24 to 28 s. The runner starts up to 4 TLC runs at
+the same time. Keep each config under 10 s. A larger bound belongs in a
+local run, not in a committed config.
+
+When you change a file that a model covers, run the models with
+`--changed`. If the change alters the steps that a model describes, change
+the spec in the same commit. When you fix an open bug, change its `code`
+config to the fixed behavior, with role `code` and expect `holds`. Keep the
+old behavior as an `old-code` check, so the model must still find the bug.
+
+To add a model:
+
+1. Write the spec. Each `await` in the source is a separate step, because
+   another process can run between two awaits. Name the source functions in
+   the header comment, not line numbers.
+2. Write one config for the code as it is. If you know a bug or a fix, add a
+   config with a switch for it.
+3. Add the spec and its checks to `tla/models.json`, with `covers`.
+4. Read each violation trace and decide if it is a bug or a flaw in the
+   model. Change the invariant only when the trace shows a flaw in the
+   model, and record why.
+5. Reproduce each bug with the real code in a test that fails before the
+   fix.
+
 ## Continuous integration
 
 The pull-request lane type-checks, runs the unit and smoke suites, builds
 `dist/capshelf`, and then runs the E2E suite against that exact file. A
 separate lint job in the same workflow runs the format check and `bun lint`.
+A models job runs `bun run check:tla` with Java 21. It caches the TLC jar by
+the hash of `tla/models.json`.
 
 A release needs two things for the same commit: a version tag, and a
 successful Test run. Only same-repository `push` and `workflow_dispatch` runs
