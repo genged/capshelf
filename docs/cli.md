@@ -66,6 +66,22 @@ Most item arguments accept either a bare unique name (`hello`) or an explicit ki
 
 Mutating commands only touch item files that are tracked in `.capshelf/capshelf.lock.json` or `.capshelf/local.lock.json`. `add` refuses to overwrite an existing untracked target, `init` refuses to overwrite an existing untracked system target, and `rm` deletes only locked data items. Copy-directory items (skills, plugins, and Pi extensions) can use either committed project scope or clone-local scope. Use `share <item> --to local|project` to choose when adopting an unmanaged copy.
 
+Two commands can run in one project at the same time. Each command reads the
+lock files, the manifest, and `local.json`, changes some keys, and saves them.
+A save reads the file again and keeps the keys that the other command
+changed. Example: two `add` commands for two items keep both items. If both
+commands changed the same key in different ways, the second save stops with
+exit 3, and the message names the key. The item files of that command can
+already be written, so run `status` before you run the command again. A
+command can read a file twice and save what it read first. That command can
+still drop a change that another command made between the two reads.
+
+A save holds a project lock for a few milliseconds. No command holds it
+while it asks a question, fetches, or pushes. The lock file is
+`$XDG_DATA_HOME/capshelf/locks/<hash>.lock`, or
+`~/.local/share/capshelf/locks/<hash>.lock`. The hash is of the real path of
+the project. A lock from a process that no longer runs is removed.
+
 Every command that writes a managed path first checks that the path stays inside the project. The check resolves symlinks. A path whose real location is outside the project is refused with exit 3 before any write, move, or delete. The message names the path and the real path. This covers installed items, the `.claude/skills` alias, fragment outputs, subagent files, `.capshelf` metadata, and the project side of `share` and `promote`. A symlink that stays inside the project is allowed. A symlinked `.agents`, `.claude`, `.codex`, `.pi`, or `.capshelf` that leaves the project is refused. See [security](security.md#managed-writes-stay-inside-the-project).
 
 Item names of every kind reject control characters (C0, DEL, and C1),

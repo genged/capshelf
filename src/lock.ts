@@ -2,14 +2,15 @@ import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { localLockPath, lockPath, lockReadPath } from "./paths";
-import { atomicWriteFile, ensureDir, isErrno } from "./fs-utils";
+import { ensureDir, isErrno } from "./fs-utils";
 import { PRODUCT_NAME } from "./identity";
 import { ItemNeedsSchema } from "./metadata";
 import type { ItemNeeds } from "./metadata";
-import type { ConfigValue } from "./config-values";
 import { PIN_DIGEST_PATTERN } from "./pin";
 import type { PinnedSource } from "./pin";
 import { PreconditionError } from "./errors";
+import { rememberDocument, saveMergedDocument } from "./merged-save";
+import { isConfigObject, type ConfigValue } from "./config-values";
 
 // Validated on load so a hostile lockfile cannot smuggle option-like values
 // into `git show <rev>:<path>`, where the trailing `:<path>` defeats a `--`
@@ -249,6 +250,7 @@ export async function loadLock(project: string): Promise<Lock> {
   const p = lockReadPath(project);
   if (!p) return emptyLock();
   const document: ConfigValue = JSON.parse(await readFile(p, "utf-8"));
+  if (p === lockPath(project)) rememberDocument(p, document);
   return parseLock(document);
 }
 
@@ -258,13 +260,19 @@ export async function saveLock(
 ): Promise<void> {
   const p = lockPath(project);
   await ensureDir(dirname(p), { root: project });
-  await atomicWriteFile(p, serializeLock(lock), { root: project });
+  await saveMergedDocument({
+    project,
+    path: p,
+    ours: JSON.parse(serializeLock(lock)),
+    serialize: serializeLockDocument,
+  });
 }
 
 export async function loadLocalLock(project: string): Promise<Lock> {
   const p = localLockPath(project);
   try {
     const document: ConfigValue = JSON.parse(await readFile(p, "utf-8"));
+    rememberDocument(p, document);
     return parseLock(document);
   } catch (err) {
     if (isErrno(err, "ENOENT")) {
@@ -280,7 +288,19 @@ export async function saveLocalLock(
 ): Promise<void> {
   const p = localLockPath(project);
   await ensureDir(dirname(p), { root: project });
-  await atomicWriteFile(p, serializeLock(lock), { root: project });
+  await saveMergedDocument({
+    project,
+    path: p,
+    ours: JSON.parse(serializeLock(lock)),
+    serialize: serializeLockDocument,
+  });
+}
+
+/** `serializeLock` for a merged document, which the schema checks again. */
+function serializeLockDocument(document: ConfigValue): string {
+  if (!isConfigObject(document)) throw new Error("lock is not an object");
+  const parsed = LockV5Schema.parse({ ...document, version: LOCK_VERSION });
+  return `${JSON.stringify(parsed, null, 2)}\n`;
 }
 
 /**
