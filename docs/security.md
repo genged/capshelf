@@ -77,7 +77,9 @@ also writes these places outside the project:
     proposal. They record its last remote commit in a
     `capshelf.<branch>.retired` Git config key.
   - The commands that fetch or push through capshelf hold the lock file
-    `.git/capshelf.lock` while they work. `data sync` does not.
+    `.git/capshelf.lock` while they work. `data sync` does not. A command
+    that removes the lock of a stopped process first makes
+    `.git/capshelf.lock.break`, and removes it again.
 - **Proposal worktrees:** `$XDG_DATA_HOME/capshelf/work/promote-*`, or
   `~/.local/share/capshelf/work/promote-*`. `share`, `promote`, and the
   `marketplace` catalog commands write one for the owned clone. It is a Git

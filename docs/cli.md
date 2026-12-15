@@ -218,7 +218,10 @@ main worktree that no command made stops `promote`, `share`, and
 One file lock, `.git/capshelf.lock` in the clone, serializes fetch,
 fast-forward, worktree, and push. Two projects can share the clone at the
 same time. A command waits up to 60 seconds, and a lock from a process that no
-longer runs is removed.
+longer runs is removed. Only a command that holds `.git/capshelf.lock.break`
+removes such a lock, and it reads the owner again first. If a command stops
+while it holds the break lock, a stale lock stays. The message after the wait
+names both files to remove.
 
 A clone that `init --data <url>` made before this release is at the owned
 path already. It joins this model without a migration.

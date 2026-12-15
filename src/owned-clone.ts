@@ -6,12 +6,10 @@
  * separate worktrees.
  */
 import { existsSync } from "node:fs";
-import { randomBytes } from "node:crypto";
-import { link, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defaultClonePath, ensureClone } from "./data-bootstrap";
 import { PreconditionError } from "./errors";
-import { isErrno } from "./errno";
+import { withFileLock, type FileLockHooks } from "./file-lock";
 import { commitExists, normalizeRemoteUrl } from "./git";
 import type { Manifest } from "./manifest";
 import { normalizePath } from "./paths";
@@ -75,45 +73,8 @@ const LOCK_FILE = "capshelf.lock";
 const LOCK_WAIT_MS = 60_000;
 const LOCK_POLL_MS = 100;
 
-function lockPath(clone: string): string {
+export function cloneLockPath(clone: string): string {
   return join(clone, ".git", LOCK_FILE);
-}
-
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM means the process exists but belongs to another user.
-    return isErrno(error, "EPERM");
-  }
-}
-
-/**
- * The PID is written to a private file first, and `link` publishes it in one
- * step. Another process never sees an empty lock file, so it cannot mistake a
- * new lock for a stale one.
- */
-async function tryAcquire(path: string): Promise<boolean> {
-  const draft = `${path}.${process.pid}.${randomBytes(4).toString("hex")}`;
-  await writeFile(draft, `${process.pid}\n`);
-  try {
-    await link(draft, path);
-    return true;
-  } catch (error) {
-    if (!isErrno(error, "EEXIST")) throw error;
-    const holder = Number.parseInt(
-      (await readFile(path, "utf-8").catch(() => "")).trim(),
-      10,
-    );
-    // A lock without a live owner is left over from a killed command.
-    if (!Number.isInteger(holder) || !processAlive(holder)) {
-      await rm(path, { force: true });
-    }
-    return false;
-  } finally {
-    await rm(draft, { force: true });
-  }
 }
 
 /**
@@ -123,24 +84,21 @@ async function tryAcquire(path: string): Promise<boolean> {
 export async function withCloneLock<T>(
   clone: string,
   action: () => Promise<T>,
+  hooks?: FileLockHooks,
 ): Promise<T> {
-  const path = lockPath(clone);
   if (!existsSync(join(clone, ".git"))) return await action();
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  while (!(await tryAcquire(path))) {
-    if (Date.now() > deadline) {
-      throw new PreconditionError(
+  return await withFileLock(cloneLockPath(clone), action, {
+    waitMs: LOCK_WAIT_MS,
+    pollMs: LOCK_POLL_MS,
+    hooks,
+    busy: (path, breakPath) =>
+      new PreconditionError(
         `another capshelf command is using the data repo clone at ${clone}`,
-        { hint: `wait for it to finish, or remove ${path} if no command runs` },
-      );
-    }
-    await Bun.sleep(LOCK_POLL_MS);
-  }
-  try {
-    return await action();
-  } finally {
-    await rm(path, { force: true });
-  }
+        {
+          hint: `wait for it to finish. If no command runs, remove ${path} and ${breakPath}`,
+        },
+      ),
+  });
 }
 
 /**
