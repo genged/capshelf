@@ -477,6 +477,29 @@ describe("cli integration", () => {
     );
   });
 
+  test("a bundle without includes but with an unknown field refuses on add and warns on show", async () => {
+    const project = await tempRepo("capshelf-bundle-typo-project-");
+    const dataRepo = await bundleDataRepo();
+    const run = runInProcess(project);
+    expect((await run(["init", "--data", dataRepo])).exitCode).toBe(0);
+    await writeFile(
+      join(dataRepo, "bundles", "typo.yml"),
+      "description: b\ninclude:\n  skills: [security-review]\n",
+    );
+    const before = await capshelfState(project);
+
+    const refused = await run(["add", "bundles/typo"]);
+    expect(refused.exitCode).toBe(3);
+    expect(refused.stderr.toString()).toContain('field "include"');
+    expect(await capshelfState(project)).toBe(before);
+
+    const shown = await run(["show", "bundles/typo"]);
+    expect(shown.exitCode).toBe(0);
+    expect(shown.stderr.toString()).toContain(
+      'no "includes" field; field "include" is not supported',
+    );
+  });
+
   test("show bundles/<x> previews membership and install state", async () => {
     const project = await tempRepo("capshelf-bundle-show-project-");
     const dataRepo = await bundleDataRepo();
