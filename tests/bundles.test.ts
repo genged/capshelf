@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
+  type Bundle,
   assertBundleInstallable,
   isBundleRef,
   listBundles,
@@ -89,6 +90,99 @@ describe("parseBundleText", () => {
     expect(bundle.tags).toEqual([]);
     expect(bundle.warnings).toEqual([]);
     expect(refs(bundle)).toEqual(["skills/a"]);
+  });
+
+  test("no includes plus an unknown field records it, warns once, and refuses install", () => {
+    const bundle = parseBundleText(
+      "description: b\ninclude:\n  skills: [csv]\n",
+      "typo",
+      "/p/typo.yml",
+    );
+    expect(bundle.unknownFields).toEqual(["include"]);
+    expect(bundle.warnings).toEqual([
+      'bundles/typo: no "includes" field; field "include" is not supported by this capshelf version — ignored',
+    ]);
+    expect(refs(bundle)).toEqual([]);
+    expect(() => assertBundleInstallable(bundle)).toThrow(
+      /bundle has no "includes" field and declares field "include" this capshelf version does not support — upgrade capshelf or edit the bundle/,
+    );
+  });
+
+  test("every unknown field is named in code-unit order", () => {
+    const bundle = parseBundleText("members: [a]\ninclude: {}\n", "x", "/p");
+    expect(bundle.unknownFields).toEqual(["include", "members"]);
+    expect(bundle.warnings).toHaveLength(1);
+    expect(bundle.warnings[0]).toContain('"include", "members"');
+    expect(() => assertBundleInstallable(bundle)).toThrow(
+      /declares fields "include", "members"/,
+    );
+  });
+
+  test("an integer-like field name sorts by code unit, not by object key order", () => {
+    const bundle = parseBundleText('members: []\n"2": []\n', "x", "/p");
+    expect(bundle.unknownFields).toEqual(["2", "members"]);
+    expect(bundle.warnings).toHaveLength(1);
+    expect(bundle.warnings[0]).toContain('"2", "members"');
+    expect(() => assertBundleInstallable(bundle)).toThrow(
+      /declares fields "2", "members"/,
+    );
+  });
+
+  test("a bundle with includes ignores unknown fields silently", () => {
+    const bundle = parseBundleText(
+      "includes:\n  skills: [a]\nfuture-field: 42\n",
+      "x",
+      "/p",
+    );
+    expect(bundle.unknownFields).toEqual([]);
+    expect(bundle.warnings).toEqual([]);
+    expect(() => assertBundleInstallable(bundle)).not.toThrow();
+  });
+
+  test("a bundle with only description and tags has no warning and installs nothing", () => {
+    const bundle = parseBundleText("description: d\ntags: [a]\n", "x", "/p");
+    expect(bundle.unknownFields).toEqual([]);
+    expect(bundle.warnings).toEqual([]);
+    expect(() => assertBundleInstallable(bundle)).not.toThrow();
+  });
+
+  test("a bundle with only a description has no warning and installs nothing", () => {
+    const bundle = parseBundleText("description: d\n", "x", "/p");
+    expect(bundle.unknownFields).toEqual([]);
+    expect(bundle.warnings).toEqual([]);
+    expect(bundle.members).toEqual([]);
+    expect(() => assertBundleInstallable(bundle)).not.toThrow();
+  });
+
+  test("assertBundleInstallable refuses in the order malformed, kinds, fields, includes", () => {
+    const bundle: Bundle = {
+      name: "x",
+      path: "/p",
+      tags: [],
+      members: [],
+      warnings: [],
+      malformed: "bundles/x: broken",
+      unknownKinds: ["agents"],
+      unknownFields: ["include"],
+      invalidIncludes: ["skills"],
+    };
+    expect(() => assertBundleInstallable(bundle)).toThrow(
+      "not installing bundle x — bundles/x: broken",
+    );
+    bundle.malformed = undefined;
+    expect(() => assertBundleInstallable(bundle)).toThrow(
+      'declares kind "agents"',
+    );
+    bundle.unknownKinds = [];
+    expect(() => assertBundleInstallable(bundle)).toThrow(
+      'declares field "include"',
+    );
+    bundle.unknownFields = [];
+    expect(() => assertBundleInstallable(bundle)).toThrow(
+      '"includes.skills" must be a list',
+    );
+    bundle.invalidIncludes = [];
+    expect(() => assertBundleInstallable(bundle)).not.toThrow();
   });
 
   test("unknown includes kinds populate unknownKinds (incl. bundles:)", () => {

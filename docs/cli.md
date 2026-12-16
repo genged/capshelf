@@ -1314,8 +1314,11 @@ Semantics:
   and may be uncommitted (nothing pins it); member items still require
   clean, committed paths individually.
 - **Reads degrade, installs refuse.** A malformed bundle stays visible in
-  `ls` (name-only, stderr warning) but `add` refuses it — same for an
-  `includes` kind this capshelf version does not know.
+  `ls` (name-only, stderr warning) but `add` refuses it. `add` also refuses
+  a bundle with an `includes` kind that this capshelf version does not know.
+  `add` also refuses a bundle that has no `includes` field but has another
+  top-level field besides `description` and `tags`. A misspelled `includes`
+  causes this case. A bundle with `includes` ignores unknown top-level fields.
 - `rm`, `status`, `update`, `promote`, and every other item command keep
   rejecting `bundles/<name>` — after expansion the members are ordinary
   items, and a traceless macro has nothing for them to operate on.

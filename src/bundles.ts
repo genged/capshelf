@@ -32,6 +32,7 @@ export interface Bundle {
   members: BundleMember[];
   warnings: string[];
   unknownKinds: string[];
+  unknownFields: string[];
   invalidIncludes: string[];
   malformed?: string;
 }
@@ -101,6 +102,7 @@ export function parseBundleText(
   readBundleDescription(raw, bundle, label);
   readBundleTags(raw, bundle, label);
   readIncludes(raw, bundle, label);
+  readUnknownFields(raw, bundle, label);
   return bundle;
 }
 
@@ -179,6 +181,14 @@ export function assertBundleInstallable(bundle: Bundle): void {
       { hint: `declared in ${bundle.path}` },
     );
   }
+  if (bundle.unknownFields.length > 0) {
+    throw new PreconditionError(
+      `not installing bundle ${bundle.name} — bundle has no "includes" field and declares field${
+        bundle.unknownFields.length > 1 ? "s" : ""
+      } ${bundle.unknownFields.map((k) => `"${k}"`).join(", ")} this capshelf version does not support — upgrade capshelf or edit the bundle`,
+      { hint: `declared in ${bundle.path}` },
+    );
+  }
   if (bundle.invalidIncludes.length > 0) {
     throw new PreconditionError(
       `not installing bundle ${bundle.name} — the member set is ambiguous: ${bundle.invalidIncludes
@@ -208,6 +218,7 @@ function emptyBundle(name: string, path: string): Bundle {
     members: [],
     warnings: [],
     unknownKinds: [],
+    unknownFields: [],
     invalidIncludes: [],
   };
 }
@@ -282,6 +293,26 @@ function readIncludes(raw: ConfigObject, bundle: Bundle, label: string): void {
       `${label}: includes kind "${key}" is not supported by this capshelf version — ignored`,
     );
   }
+}
+
+// With `includes` present, unknown fields stay silent so a newer bundle file
+// still reads on an older binary. Without it, the members may sit in a field
+// this binary does not read, so the bundle must not install as empty.
+function readUnknownFields(
+  raw: ConfigObject,
+  bundle: Bundle,
+  label: string,
+): void {
+  if ("includes" in raw) return;
+  bundle.unknownFields = Object.keys(raw)
+    .filter((key) => key !== "description" && key !== "tags")
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (bundle.unknownFields.length === 0) return;
+  const plural = bundle.unknownFields.length > 1;
+  const names = bundle.unknownFields.map((k) => `"${k}"`).join(", ");
+  bundle.warnings.push(
+    `${label}: no "includes" field; field${plural ? "s" : ""} ${names} ${plural ? "are" : "is"} not supported by this capshelf version — ignored`,
+  );
 }
 
 function readMemberList(
