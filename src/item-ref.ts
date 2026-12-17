@@ -1,5 +1,8 @@
 import { assertSafeItemName } from "./assert";
+import { loadLocalLock, loadLock } from "./lock";
 import type { Lock } from "./lock";
+import { NotFoundError } from "./errors";
+import { PRODUCT_NAME } from "./identity";
 import { ITEM_KINDS, isItemKind, listMasterItems } from "./master";
 import type { ItemKind, MasterItem } from "./master";
 import { parseLockKey } from "./installed";
@@ -109,6 +112,30 @@ export function lockKeyForRef(
     );
   }
   return keys[0] ?? null;
+}
+
+export async function assertNotTrackedInOtherScope(
+  project: string,
+  ref: ItemRef,
+  verb: string,
+  local: boolean,
+): Promise<void> {
+  const otherLock = local
+    ? await loadLock(project)
+    : await loadLocalLock(project);
+  const [otherKey] = lockKeysForRef(otherLock, ref)
+    .filter((key) => parseLockKey(key).source === "data")
+    .sort();
+  if (!otherKey) return;
+  const parsed = parseLockKey(otherKey);
+  const display = `${parsed.kind}/${parsed.name}`;
+  throw new NotFoundError(
+    local
+      ? `not tracked in local scope: ${display}\n` +
+          `  found in project scope; run: ${PRODUCT_NAME} ${verb} ${display}`
+      : `not tracked in project scope: ${display}\n` +
+          `  found in local scope; run: ${PRODUCT_NAME} ${verb} ${display} --local`,
+  );
 }
 
 function requireName(name: string, input: string): string {

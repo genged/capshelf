@@ -29,7 +29,11 @@ import { assertIsGitRepo } from "../git";
 import { globalOpts } from "../global-options";
 import { NotFoundError, PreconditionError } from "../errors";
 import { assertLocalScopeSupported } from "../local-config";
-import { lockKeyForRef, parseItemRef } from "../item-ref";
+import {
+  assertNotTrackedInOtherScope,
+  lockKeyForRef,
+  parseItemRef,
+} from "../item-ref";
 import { assertNotPulledSkill } from "../remote-refusal";
 import {
   assertFragmentEntryMatchesLock,
@@ -91,6 +95,12 @@ export function registerRevert(program: Command): void {
             );
           }
         }
+        await assertNotTrackedInOtherScope(
+          project,
+          ref,
+          "revert",
+          opts.local === true,
+        );
         throw new NotFoundError(`not tracked in this project: ${itemRef}`);
       }
 

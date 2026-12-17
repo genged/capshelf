@@ -15,7 +15,11 @@ import { gitTreeSource } from "../item-source";
 import { loadManifest } from "../manifest";
 import { resolveProjectDataRepo } from "../command-context";
 import { assertNotPulledSkill } from "../remote-refusal";
-import { lockKeysForRef, parseItemRef } from "../item-ref";
+import {
+  assertNotTrackedInOtherScope,
+  lockKeysForRef,
+  parseItemRef,
+} from "../item-ref";
 import {
   isCopyDirectoryItemKind,
   isCopyTargetFileItemKind,
@@ -69,6 +73,12 @@ export function registerKeepLocal(program: Command): void {
             `${itemRef} is a system item — local divergence is not tracked for bundled items`,
           );
         }
+        await assertNotTrackedInOtherScope(
+          project,
+          ref,
+          "keep-local",
+          opts.local === true,
+        );
         throw new NotFoundError(`not tracked in this project: ${itemRef}`);
       }
 
