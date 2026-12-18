@@ -260,7 +260,7 @@ export async function promoteOne(
     );
     return result;
   }
-  printPromoteResult(result);
+  printPromoteResult(result, opts.local === true);
   printRuntimeWarnings(result.runtimeWarnings);
   printPrivateDotenvWarnings(result.privateDotenvWarnings);
   if (result.committed && !owned && !opts.suppressGuidance) {
@@ -269,7 +269,7 @@ export async function promoteOne(
   return result;
 }
 
-function printPromoteResult(result: PromoteResult): void {
+function printPromoteResult(result: PromoteResult, local: boolean): void {
   const item = `${result.kind}/${result.name}`;
   const push = result.push;
   if (push === undefined) {
@@ -302,7 +302,9 @@ function printPromoteResult(result: PromoteResult): void {
   );
   console.log("when the pull request is done:");
   console.log(`  merged    ${PRODUCT_NAME} update ${item}`);
-  console.log(`  rejected  ${PRODUCT_NAME} revert ${item}`);
+  console.log(
+    `  rejected  ${PRODUCT_NAME} revert ${item}${local ? " --local" : ""}`,
+  );
 }
 
 /**

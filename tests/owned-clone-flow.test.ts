@@ -321,6 +321,41 @@ describe("capshelf-owned data repo clone", () => {
   );
 
   test(
+    "the rejected line of a pr-mode proposal names the scope of the item",
+    async () => {
+      const { m, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      const project = m.run(p, ["promote", "hello", "--yes"]);
+      expect(project.exitCode).toBe(0);
+      expect(project.stdout).toContain(
+        "  merged    capshelf update skills/hello\n",
+      );
+      expect(project.stdout).toContain(
+        "  rejected  capshelf revert skills/hello\n",
+      );
+      expect(m.run(p, ["revert", "hello", "--yes"]).exitCode).toBe(0);
+
+      expect(
+        m.run(p, ["move", "hello", "--to", "local", "--yes"]).exitCode,
+      ).toBe(0);
+      await appendFile(skillPath(p), "v3\n");
+      const local = m.run(p, ["promote", "hello", "--local", "--yes"]);
+      expect(local.exitCode).toBe(0);
+      expect(local.stdout).toContain(
+        "  merged    capshelf update skills/hello\n",
+      );
+      expect(local.stdout).toContain(
+        "  rejected  capshelf revert skills/hello --local\n",
+      );
+      expect(
+        m.run(p, ["revert", "skills/hello", "--local", "--yes"]).exitCode,
+      ).toBe(0);
+      expect(await readFile(skillPath(p), "utf-8")).not.toContain("v3");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
     "direct mode pushes to main and moves the lock",
     async () => {
       const { m, r, p } = await setup("direct");
