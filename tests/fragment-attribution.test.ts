@@ -144,6 +144,65 @@ describe("applyFragmentChanges", () => {
     });
   });
 
+  test("an object pick adds only project-only keys and entries", () => {
+    const next = applyFragmentChanges({
+      value: security.value,
+      changes: [],
+      picks: [["permissions"]],
+      current: {
+        permissions: {
+          allow: ["Bash(make build)", "Read(*)", "Bash(npm test)"],
+          deny: ["Bash(rm -rf:*)"],
+          ask: ["x"],
+        },
+      },
+      others: [tools],
+    });
+    expect(next).toEqual({
+      permissions: {
+        deny: ["Bash(rm -rf:*)"],
+        allow: ["Read(*)", "Bash(make build)"],
+        ask: ["x"],
+      },
+    });
+  });
+
+  test("a scalar pick skips a value that another fragment gives", () => {
+    const base = { value: security.value, changes: [], others: [tools] };
+    expect(
+      applyFragmentChanges({
+        ...base,
+        picks: [["model"]],
+        current: { model: "opus" },
+      }),
+    ).toEqual(security.value);
+    expect(
+      applyFragmentChanges({
+        ...base,
+        picks: [["effort"]],
+        current: { effort: "high" },
+      }),
+    ).toEqual({ ...security.value, effort: "high" });
+  });
+
+  test("a pick that others give in full writes nothing", () => {
+    const base = { value: { model: "x" }, changes: [], others: [tools] };
+    expect(
+      applyFragmentChanges({
+        ...base,
+        picks: [["permissions", "allow"]],
+        current: { permissions: { allow: ["Read(*)"] } },
+      }),
+    ).toEqual({ model: "x" });
+    expect(
+      applyFragmentChanges({
+        ...base,
+        picks: [["permissions"]],
+        current: { permissions: { allow: ["Read(*)"] } },
+      }),
+    ).toEqual({ model: "x" });
+  });
+
   test("removing the last key of an object removes the object", () => {
     const next = applyFragmentChanges({
       value: { permissions: { deny: ["x"] }, model: "opus" },
