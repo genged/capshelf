@@ -16,7 +16,7 @@ import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { confirmOrRefuse } from "./data-create";
 import { syncData } from "./data-sync";
-import { PreconditionError } from "./errors";
+import { CliError, PreconditionError } from "./errors";
 import { atomicWriteFile, ensureDir } from "./fs-utils";
 import { headSha, sourceWrite, worktreeChangedPaths } from "./git";
 import { PRODUCT_NAME } from "./identity";
@@ -147,8 +147,30 @@ async function copyCarried(
 
 async function restoreCarried(clone: string, paths: string[]): Promise<void> {
   if (paths.length === 0) return;
-  await sourceWrite(clone, ["checkout", "--quiet", "HEAD", "--", ...paths]);
-  await sourceWrite(clone, ["clean", "--quiet", "-fd", "--", ...paths]);
+  const run = async (args: string[]): Promise<Buffer> => {
+    const result = await sourceWrite(clone, args);
+    if (result.exitCode !== 0) {
+      throw new CliError(
+        `could not restore the carried files in ${clone}: ${result.stderr.trim() || `git ${args[0]} exited ${result.exitCode}`}`,
+      );
+    }
+    return result.stdout;
+  };
+  await run(["reset", "--quiet", "HEAD", "--", ...paths]);
+  // `git checkout HEAD -- <path>` fails for the whole call if one path is not in HEAD.
+  const listed = await run([
+    "ls-tree",
+    "-z",
+    "--name-only",
+    "HEAD",
+    "--",
+    ...paths,
+  ]);
+  const trackedInHead = listed.toString("utf-8").split("\0").filter(Boolean);
+  if (trackedInHead.length > 0) {
+    await run(["checkout", "--quiet", "HEAD", "--", ...trackedInHead]);
+  }
+  await run(["clean", "--quiet", "-fd", "--", ...paths]);
 }
 
 export async function publishThroughOwnedClone<T>(

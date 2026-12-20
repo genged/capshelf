@@ -109,6 +109,32 @@ async function setup(mode: "pr" | "direct") {
   return { m, r, p };
 }
 
+const MCP_CLAUDE = `${JSON.stringify({ mcpServers: { gh: { command: "gh-mcp" } } })}\n`;
+const MCP_CODEX = '[mcp_servers.gh]\ncommand = "gh-mcp"\n';
+
+async function setupMcp(mode: "pr" | "direct") {
+  const m = await machine();
+  const r = await remoteWithSkill();
+  await mkdir(join(r.seed, "mcp", "gh"), { recursive: true });
+  await writeFile(join(r.seed, "mcp", "gh", "claude.json"), MCP_CLAUDE);
+  await $`git -C ${r.seed} add -- mcp/gh/claude.json`.quiet();
+  await $`git -C ${r.seed} commit -qm ${"add gh"}`.quiet();
+  await $`git -C ${r.seed} push -q origin main`.quiet();
+  const p = await project();
+  expect(
+    m.run(p, ["init", "--data", r.url, "--mode", mode, "--no-pick"]).exitCode,
+  ).toBe(0);
+  expect(m.run(p, ["add", "hello"]).exitCode).toBe(0);
+  const added = m.run(p, ["add", "mcp/gh"]);
+  expect(added.exitCode).toBe(0);
+  const upstream = normalizeRemoteUrl(r.url, { allowFileUrls: true })!;
+  return { m, r, p, clone: ownedClonePath(upstream, m.env) };
+}
+
+async function cloneStatus(clone: string): Promise<string> {
+  return (await $`git -C ${clone} status --short`.quiet().text()).trim();
+}
+
 describe("capshelf-owned data repo clone", () => {
   test(
     "init --new local creates a bare repo, the first commit, and direct mode",
@@ -741,6 +767,73 @@ describe("capshelf-owned data repo clone", () => {
         ),
       ).toBe(false);
       expect(r.remote).toBeTruthy();
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "direct promote of a carried edit and a new sibling file leaves the clone clean",
+    async () => {
+      const { m, r, p, clone } = await setupMcp("direct");
+      const edited = `${JSON.stringify({ mcpServers: { gh: { command: "gh-mcp2" } } })}\n`;
+      await writeFile(join(clone, "mcp", "gh", "claude.json"), edited);
+      await writeFile(join(clone, "mcp", "gh", "codex.toml"), MCP_CODEX);
+      const before = await lockText(p);
+      const promoted = m.run(p, ["promote", "mcp/gh", "--yes"]);
+      expect(promoted.exitCode).toBe(0);
+      expect(await lockText(p)).not.toBe(before);
+      const claudeOnRemote =
+        await $`git -C ${r.remote} show main:mcp/gh/claude.json`.quiet().text();
+      const codexOnRemote =
+        await $`git -C ${r.remote} show main:mcp/gh/codex.toml`.quiet().text();
+      expect(claudeOnRemote).toBe(edited);
+      expect(codexOnRemote).toBe(MCP_CODEX);
+      expect(await cloneStatus(clone)).toBe("");
+      const local = await $`git -C ${clone} rev-parse HEAD`.quiet().text();
+      const remote = await $`git -C ${r.remote} rev-parse main`.quiet().text();
+      expect(local).toBe(remote);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "pr promote of a carried edit and a new sibling file leaves the clone clean",
+    async () => {
+      const { m, r, p, clone } = await setupMcp("pr");
+      const edited = `${JSON.stringify({ mcpServers: { gh: { command: "gh-mcp2" } } })}\n`;
+      await writeFile(join(clone, "mcp", "gh", "claude.json"), edited);
+      await writeFile(join(clone, "mcp", "gh", "codex.toml"), MCP_CODEX);
+      const promoted = m.run(p, ["promote", "mcp/gh", "--yes"]);
+      expect(promoted.exitCode).toBe(0);
+      const claudeOnProposal =
+        await $`git -C ${r.remote} show propose/mcp-gh:mcp/gh/claude.json`
+          .quiet()
+          .text();
+      const codexOnProposal =
+        await $`git -C ${r.remote} show propose/mcp-gh:mcp/gh/codex.toml`
+          .quiet()
+          .text();
+      expect(claudeOnProposal).toBe(edited);
+      expect(codexOnProposal).toBe(MCP_CODEX);
+      expect(await cloneStatus(clone)).toBe("");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a staged new carried file does not leave the clone index dirty",
+    async () => {
+      const { m, p, clone } = await setupMcp("direct");
+      await writeFile(
+        join(clone, "mcp", "gh", "claude.json"),
+        `${JSON.stringify({ mcpServers: { gh: { command: "gh-mcp2" } } })}\n`,
+      );
+      await writeFile(join(clone, "mcp", "gh", "codex.toml"), MCP_CODEX);
+      await $`git -C ${clone} add mcp/gh/codex.toml`.quiet();
+      expect(m.run(p, ["promote", "mcp/gh", "--yes"]).exitCode).toBe(0);
+      expect(await cloneStatus(clone)).toBe("");
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
