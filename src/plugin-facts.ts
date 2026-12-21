@@ -17,10 +17,7 @@ export const MAX_FACT_BLOB_BYTES = 1_000_000;
 export const FACT_READ_BUDGET_BYTES = 32_000_000;
 
 export type PluginFactReason =
-  | "plugin-root"
-  | "plugin-agents"
-  | "plugin-workflows"
-  | "outside-links";
+  "plugin-root" | "plugin-agents" | "plugin-workflows" | "outside-links";
 
 export interface PluginPartUse {
   reason: PluginFactReason;

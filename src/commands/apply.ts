@@ -142,10 +142,7 @@ interface ApplyRemoteResult {
 }
 
 type ApplyResult =
-  | MaterializeResult
-  | ApplyError
-  | ApplyExternalSkip
-  | ApplyRemoteResult;
+  MaterializeResult | ApplyError | ApplyExternalSkip | ApplyRemoteResult;
 
 interface ApplyPreflightInput {
   memo: GitReadMemo;

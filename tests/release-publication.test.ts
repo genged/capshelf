@@ -40,37 +40,38 @@ esac
 `;
 
 describe("release publication", () => {
-  test.each([
-    0, 1,
-  ])("a draft is published only after upload succeeds (exit %s)", async (uploadExitCode) => {
-    const dir = await tempDir("capshelf-release-publication-");
-    const bin = join(dir, "bin");
-    await mkdir(bin);
-    await writeFile(join(bin, "gh"), GH_STUB);
-    await chmod(join(bin, "gh"), 0o755);
-    const callsFile = join(dir, "calls");
-    const result = Bun.spawnSync({
-      cmd: ["bash", "-e", "-c", publishScript],
-      cwd: dir,
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ""}`,
-        TAG: "v1.2.3",
-        VERSION: "1.2.3",
-        GH_CALLS: callsFile,
-        UPLOAD_EXIT_CODE: String(uploadExitCode),
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(result.exitCode).toBe(uploadExitCode);
-    const calls = await readFile(callsFile, "utf8");
-    if (uploadExitCode === 0) {
-      expect(calls.trim().split("\n").at(-1)).toBe(
-        "release edit v1.2.3 --draft=false",
-      );
-    } else {
-      expect(calls).not.toContain("--draft=false");
-    }
-  });
+  test.each([0, 1])(
+    "a draft is published only after upload succeeds (exit %s)",
+    async (uploadExitCode) => {
+      const dir = await tempDir("capshelf-release-publication-");
+      const bin = join(dir, "bin");
+      await mkdir(bin);
+      await writeFile(join(bin, "gh"), GH_STUB);
+      await chmod(join(bin, "gh"), 0o755);
+      const callsFile = join(dir, "calls");
+      const result = Bun.spawnSync({
+        cmd: ["bash", "-e", "-c", publishScript],
+        cwd: dir,
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          TAG: "v1.2.3",
+          VERSION: "1.2.3",
+          GH_CALLS: callsFile,
+          UPLOAD_EXIT_CODE: String(uploadExitCode),
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode).toBe(uploadExitCode);
+      const calls = await readFile(callsFile, "utf8");
+      if (uploadExitCode === 0) {
+        expect(calls.trim().split("\n").at(-1)).toBe(
+          "release edit v1.2.3 --draft=false",
+        );
+      } else {
+        expect(calls).not.toContain("--draft=false");
+      }
+    },
+  );
 });

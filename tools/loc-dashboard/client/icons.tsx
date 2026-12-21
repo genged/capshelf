@@ -1,13 +1,7 @@
 import type { JSX } from "preact";
 
 export type IconName =
-  | "check"
-  | "alert"
-  | "bang"
-  | "refresh"
-  | "close"
-  | "chevron"
-  | "arrow";
+  "check" | "alert" | "bang" | "refresh" | "close" | "chevron" | "arrow";
 
 const PATHS: Record<IconName, string> = {
   check: "M3.5 8.5l3 3 6-7",

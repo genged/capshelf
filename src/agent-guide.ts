@@ -3,29 +3,15 @@ import commands from "./bundled/guide/commands.md" with { type: "text" };
 import concepts from "./bundled/guide/concepts.md" with { type: "text" };
 import fragments from "./bundled/guide/fragments.md" with { type: "text" };
 import index from "./bundled/guide/index.md" with { type: "text" };
-import lockMigration from "./bundled/guide/lock-migration.md" with {
-  type: "text",
-};
-import marketplaces from "./bundled/guide/marketplaces.md" with {
-  type: "text",
-};
-import piExtensions from "./bundled/guide/pi-extensions.md" with {
-  type: "text",
-};
+import lockMigration from "./bundled/guide/lock-migration.md" with { type: "text" };
+import marketplaces from "./bundled/guide/marketplaces.md" with { type: "text" };
+import piExtensions from "./bundled/guide/pi-extensions.md" with { type: "text" };
 import plugins from "./bundled/guide/plugins.md" with { type: "text" };
-import proposeUpstream from "./bundled/guide/propose-upstream.md" with {
-  type: "text",
-};
-import remoteSkills from "./bundled/guide/remote-skills.md" with {
-  type: "text",
-};
+import proposeUpstream from "./bundled/guide/propose-upstream.md" with { type: "text" };
+import remoteSkills from "./bundled/guide/remote-skills.md" with { type: "text" };
 import subagents from "./bundled/guide/subagents.md" with { type: "text" };
-import targetCoverage from "./bundled/guide/target-coverage.md" with {
-  type: "text",
-};
-import troubleshooting from "./bundled/guide/troubleshooting.md" with {
-  type: "text",
-};
+import targetCoverage from "./bundled/guide/target-coverage.md" with { type: "text" };
+import troubleshooting from "./bundled/guide/troubleshooting.md" with { type: "text" };
 import workflow from "./bundled/guide/workflow.md" with { type: "text" };
 
 export interface GuideTopic {

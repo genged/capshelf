@@ -158,8 +158,7 @@ interface MarketplaceIssue {
 
 /** The human summary reads this same object so it cannot drift from --json. */
 interface MarketplaceResult
-  extends Partial<PackageStats>,
-    Partial<FileSetDiff> {
+  extends Partial<PackageStats>, Partial<FileSetDiff> {
   verb: string;
   action: string;
   target?: Target;

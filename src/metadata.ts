@@ -120,8 +120,7 @@ export function extractFrontmatter(skillMd: string): FrontmatterBlock {
 }
 
 export type FrontmatterDocument =
-  | { ok: true; value: ConfigObject }
-  | { ok: false; warnings: string[] };
+  { ok: true; value: ConfigObject } | { ok: false; warnings: string[] };
 
 /**
  * An empty `warnings` list on failure means the YAML parsed but is not a

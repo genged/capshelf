@@ -48,10 +48,7 @@ export type State =
   | "kept-local";
 
 export type NeedsState =
-  | "current"
-  | "update_available"
-  | "unknown"
-  | "unavailable";
+  "current" | "update_available" | "unknown" | "unavailable";
 
 /**
  * `ItemSource` is a lock key prefix and remote skills live in a different

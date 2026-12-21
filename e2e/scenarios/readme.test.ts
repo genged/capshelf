@@ -430,33 +430,31 @@ const SCENARIOS: readonly Scenario[] = [
     },
     modeledSteps: [PICKER_MODELED, PUSH_MODELED],
   },
-  ...[0, 1, 2].map(
-    (alternative): Scenario => ({
-      name: `edit, then alternative ${alternative}`,
-      property:
-        "an edit shows as drift, and each documented way to resolve it runs without error",
-      setup: twoProjectsOneSkill,
-      cwd: "code/my-app",
-      steps: [
-        {
-          match: LOOP_EDIT,
-          alternative,
-          ...(alternative === 0 && {
-            replace: [[PROMOTE_LINE, `${PROMOTE_LINE} --yes`]] as const,
-          }),
-        },
-      ],
-      verify: async (world) => {
-        const branches = await world.git.refs(world.path(REMOTE));
-        expect(
-          branches.some((ref) =>
-            ref.includes("refs/heads/propose/skills-security-review"),
-          ),
-        ).toBe(alternative === 0);
+  ...[0, 1, 2].map((alternative): Scenario => ({
+    name: `edit, then alternative ${alternative}`,
+    property:
+      "an edit shows as drift, and each documented way to resolve it runs without error",
+    setup: twoProjectsOneSkill,
+    cwd: "code/my-app",
+    steps: [
+      {
+        match: LOOP_EDIT,
+        alternative,
+        ...(alternative === 0 && {
+          replace: [[PROMOTE_LINE, `${PROMOTE_LINE} --yes`]] as const,
+        }),
       },
-      modeledSteps: [EDITOR_MODELED, PUSH_MODELED],
-    }),
-  ),
+    ],
+    verify: async (world) => {
+      const branches = await world.git.refs(world.path(REMOTE));
+      expect(
+        branches.some((ref) =>
+          ref.includes("refs/heads/propose/skills-security-review"),
+        ),
+      ).toBe(alternative === 0);
+    },
+    modeledSteps: [EDITOR_MODELED, PUSH_MODELED],
+  })),
   {
     name: "find skills",
     property:

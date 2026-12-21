@@ -49,8 +49,7 @@ export const FRAGMENT_ITEM_KINDS = ["settings", "mcp", "codex-config"] as const;
 export type FragmentItemKind = (typeof FRAGMENT_ITEM_KINDS)[number];
 
 export type MaterializedItemKind =
-  | CopyDirectoryItemKind
-  | CopyTargetFileItemKind;
+  CopyDirectoryItemKind | CopyTargetFileItemKind;
 
 export type ItemStrategy = "copy-directory" | "copy-target-file" | "fragment";
 

@@ -31,8 +31,7 @@ import type { State } from "./status-core";
 import { upstreamFactsForItem } from "./upstream-facts";
 
 export type PromoteDisposition =
-  | { offered: true; reason?: undefined }
-  | { offered: false; reason: string };
+  { offered: true; reason?: undefined } | { offered: false; reason: string };
 
 export function promoteRowDisposition(state: State): PromoteDisposition {
   switch (state) {

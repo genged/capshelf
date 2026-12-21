@@ -467,21 +467,19 @@ function ItemList({
       ...groupByKind(shelf.items).map((group) => ({
         id: group.kind,
         label: group.label,
-        rows: group.rows.map(
-          (item): ShelfRow => ({
-            ref: item.ref,
-            name: item.name,
-            tags: item.tags,
-            ...(item.description !== undefined && {
-              description: item.description,
-            }),
-            source: item.source,
-            detail:
-              item.usage.length === 0
-                ? "used nowhere"
-                : `${item.usage.length} ${item.usage.length === 1 ? "project" : "projects"}`,
+        rows: group.rows.map((item): ShelfRow => ({
+          ref: item.ref,
+          name: item.name,
+          tags: item.tags,
+          ...(item.description !== undefined && {
+            description: item.description,
           }),
-        ),
+          source: item.source,
+          detail:
+            item.usage.length === 0
+              ? "used nowhere"
+              : `${item.usage.length} ${item.usage.length === 1 ? "project" : "projects"}`,
+        })),
       })),
     ];
   }, [shelf]);

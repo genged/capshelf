@@ -141,9 +141,8 @@ async function printSystemPinNotices(
     COMMANDS_THAT_REFRESH_PINS.has(top.name()) && opts.dryRun !== true;
   // The notice is advice only. A lock it cannot read is reported by the
   // command itself, with the right exit code.
-  const notices = await (refresh
-    ? refreshOrWarn(project)
-    : systemPinNotices(project)
+  const notices = await (
+    refresh ? refreshOrWarn(project) : systemPinNotices(project)
   ).catch(() => []);
   for (const notice of notices) {
     // With --json, stdout stays the command's document. An agent still reads

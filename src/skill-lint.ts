@@ -73,13 +73,11 @@ export function lintSkill(input: SkillLintInput): LintCheck[] {
         status: "fail",
         message: "SKILL.md is missing",
       },
-      ...CHECK_IDS.slice(1).map(
-        (id): LintCheck => ({
-          id,
-          status: "skip",
-          message: "no SKILL.md",
-        }),
-      ),
+      ...CHECK_IDS.slice(1).map((id): LintCheck => ({
+        id,
+        status: "skip",
+        message: "no SKILL.md",
+      })),
     ];
   }
   const checks: LintCheck[] = [

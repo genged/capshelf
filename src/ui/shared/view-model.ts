@@ -247,11 +247,7 @@ export function machinePluginKey(
 }
 
 export type JumpGroup =
-  | "Findings"
-  | "Projects"
-  | "Items"
-  | "Shelf"
-  | "This machine";
+  "Findings" | "Projects" | "Items" | "Shelf" | "This machine";
 
 export interface JumpRow {
   ref: string;
@@ -436,32 +432,26 @@ export function externalEntries(
   >,
 ): ExternalEntry[] {
   const entries: ExternalEntry[] = [
-    ...status.external.map(
-      (skill): ExternalEntry => ({
-        type: "skills.sh",
-        id: `external/skills/${skill.name}`,
-        name: skill.name,
-        skill,
-      }),
-    ),
-    ...status.externalClaudePlugins.map(
-      (plugin): ExternalEntry => ({
-        type: "plugin",
-        id: `plugin/${plugin.scope}/${plugin.id}`,
-        name: plugin.name,
-        plugin,
-      }),
-    ),
-    ...status.externalUserSkills.map(
-      (skill): ExternalEntry => ({
-        type: "user-skill",
-        // Codex reads two skill roots, so a name can repeat; the path makes the
-        // id unique.
-        id: `user/${skill.surface}:${skill.path}`,
-        name: skill.name,
-        skill,
-      }),
-    ),
+    ...status.external.map((skill): ExternalEntry => ({
+      type: "skills.sh",
+      id: `external/skills/${skill.name}`,
+      name: skill.name,
+      skill,
+    })),
+    ...status.externalClaudePlugins.map((plugin): ExternalEntry => ({
+      type: "plugin",
+      id: `plugin/${plugin.scope}/${plugin.id}`,
+      name: plugin.name,
+      plugin,
+    })),
+    ...status.externalUserSkills.map((skill): ExternalEntry => ({
+      type: "user-skill",
+      // Codex reads two skill roots, so a name can repeat; the path makes the
+      // id unique.
+      id: `user/${skill.surface}:${skill.path}`,
+      name: skill.name,
+      skill,
+    })),
   ];
   return entries.sort(
     (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),

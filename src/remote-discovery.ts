@@ -34,11 +34,7 @@ import type {
 const SKILL_FILE = "SKILL.md";
 
 export type RemoteCandidateOrigin =
-  | "root"
-  | "skills"
-  | "claude"
-  | "agents"
-  | "marketplace";
+  "root" | "skills" | "claude" | "agents" | "marketplace";
 
 const ORIGIN_PRECEDENCE: RemoteCandidateOrigin[] = [
   "root",

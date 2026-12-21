@@ -1483,11 +1483,7 @@ async function loadRelationMetadata(
 }
 
 type BundleMemberJsonStatus =
-  | "added"
-  | "already-installed"
-  | "refused"
-  | "missing"
-  | "blocked";
+  "added" | "already-installed" | "refused" | "missing" | "blocked";
 
 function memberJsonStatus(
   member: MemberPlan,
