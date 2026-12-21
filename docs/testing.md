@@ -283,11 +283,23 @@ mode to wait for the diff. It then closes the pane and promotes the row.
 
 The pull-request lane type-checks, runs the unit and smoke suites, builds
 `dist/capshelf`, and then runs the E2E suite against that exact file. A
-separate lint job in the same workflow runs Biome and the anti-slop check.
+separate lint job in the same workflow runs the Biome linter, the format
+check, and the anti-slop check.
 
 ## Lint
 
-`bun run lint` runs Biome, then `bun lint --no-script`. `bun lint` is the
+`bun run lint` runs three steps: the Biome linter, the format check, and
+`bun lint --no-script`.
+
+The format check is `bun run format --check`. `bun run format` runs `bun fmt`,
+the formatter built into Bun 1.5, on the TypeScript files under `src/`,
+`tests/`, `e2e/`, `scripts/`, and `tools/loc-dashboard/`. These are the files
+that the Biome formatter covered before. The Biome formatter is off in
+`biome.json`, and Biome still runs its recommended lint rules. `bun fmt`
+prints what Prettier prints, so the move changed the layout of 36 files. The
+changes are in long union types, callback arguments, and JSX text.
+
+`bun lint` is the
 linter built into Bun 1.5. It reads `.oxlintrc.json`, loads the anti-slop
 plugin in `tools/oxlint/anti-slop/`, and prints findings in the Oxlint format.
 `--no-script` is necessary. Without it, `bun lint` runs the `lint` script of
