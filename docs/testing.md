@@ -311,9 +311,9 @@ workaround was `sudo sysctl vm.overcommit_memory=1`, or more swap. `bun lint`
 does not make that reservation. It passes on a machine with 3.9 GB of RAM, no
 swap, and `vm.overcommit_memory = 0`, where Oxlint stops.
 
-The `oxlint` package stays a devDependency for the config schema that
-`.oxlintrc.json` names. The `@oxlint/plugins` package stays because the
-plugin imports `defineRule` and `eslintCompatPlugin` from it.
+The `oxlint` package is not a devDependency. `bun lint` does not use it. The
+`@oxlint/plugins` package stays because the plugin imports `defineRule` and
+`eslintCompatPlugin` from it.
 
 A release needs two things for the same commit: a version tag, and a
 successful Test run. Only same-repository `push` and `workflow_dispatch` runs

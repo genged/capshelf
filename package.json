@@ -41,7 +41,6 @@
     "@biomejs/biome": "2.4.16",
     "@oxlint/plugins": "1.81.0",
     "@types/bun": "latest",
-    "oxlint": "1.81.0",
     "typescript": "^5.6.0"
   }
 }
