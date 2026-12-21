@@ -451,6 +451,10 @@ Nothing is pushed without consent. A terminal answers the question.
 Without a terminal, or with `--json`, only `--yes` gives consent, and the
 command otherwise exits 3 and pushes nothing.
 
+`promote` reads the lock of one scope. `--local` selects the local lock.
+If only the other scope tracks the item, `promote` exits 2. The message
+names that scope and the command to run again.
+
 ### Promote modes
 
 | Mode | What a promote does | Lock |
