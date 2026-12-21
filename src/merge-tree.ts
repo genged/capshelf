@@ -47,8 +47,7 @@ export interface NamedFile {
 }
 
 export type MergeTreeResult =
-  | { ok: true; files: NamedFile[] }
-  | { ok: false; conflicts: string[] };
+  { ok: true; files: NamedFile[] } | { ok: false; conflicts: string[] };
 
 export interface MergeTreeOptions {
   temporaryParent?: string;

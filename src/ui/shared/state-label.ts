@@ -3,12 +3,7 @@ import type { RowSource, State } from "../../status-core";
 import type { StateTone } from "./api-types";
 
 export type StateIconName =
-  | "check"
-  | "alert"
-  | "pencil"
-  | "question"
-  | "bang"
-  | "notequal";
+  "check" | "alert" | "pencil" | "question" | "bang" | "notequal";
 
 export function stateLabel(state: State, source: RowSource): string {
   switch (state) {

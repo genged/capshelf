@@ -212,18 +212,19 @@ describe("release event coordination", () => {
     expect(request.outputs.targets).toContain(TAG);
   });
 
-  test.each(
-    ineligibleCompletions,
-  )("ignores an ineligible completion: %j", async (overrides) => {
-    const result = await runScript(
-      "resolve-release-request.sh",
-      {},
-      "workflow_run",
-      completedEvent(overrides),
-    );
-    expect(result.exitCode).toBe(0);
-    expect(result.outputs.targets).toBe("[]");
-  });
+  test.each(ineligibleCompletions)(
+    "ignores an ineligible completion: %j",
+    async (overrides) => {
+      const result = await runScript(
+        "resolve-release-request.sh",
+        {},
+        "workflow_run",
+        completedEvent(overrides),
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.outputs.targets).toBe("[]");
+    },
+  );
 
   test("manual Test completion finds exact SHA tags across pages", async () => {
     const result = await runScript(
@@ -275,29 +276,29 @@ describe("release event coordination", () => {
     expect(result.outputs.ready).toBe("false");
   });
 
-  test.each([
-    "failure",
-    "cancelled",
-    "timed_out",
-  ])("a completed %s blocks release", async (conclusion) => {
-    const result = await runScript(
-      "prepare-release.sh",
-      eligibilityRoutes([testRun({ conclusion })]),
-    );
-    expect(result.exitCode).toBe(1);
-    expect(result.outputs.ready).toBe("false");
-  });
+  test.each(["failure", "cancelled", "timed_out"])(
+    "a completed %s blocks release",
+    async (conclusion) => {
+      const result = await runScript(
+        "prepare-release.sh",
+        eligibilityRoutes([testRun({ conclusion })]),
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.outputs.ready).toBe("false");
+    },
+  );
 
-  test.each(
-    unrelatedRuns,
-  )("another green run cannot authorize release: %j", async (overrides) => {
-    const result = await runScript(
-      "prepare-release.sh",
-      eligibilityRoutes([testRun(overrides)]),
-    );
-    expect(result.exitCode).toBe(0);
-    expect(result.outputs.ready).toBe("false");
-  });
+  test.each(unrelatedRuns)(
+    "another green run cannot authorize release: %j",
+    async (overrides) => {
+      const result = await runScript(
+        "prepare-release.sh",
+        eligibilityRoutes([testRun(overrides)]),
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.outputs.ready).toBe("false");
+    },
+  );
 
   test("a green Test run on a later page authorizes release", async () => {
     const result = await runScript("prepare-release.sh", {
@@ -322,19 +323,18 @@ describe("release event coordination", () => {
     expect(result.stderr).toContain("moved");
   });
 
-  test.each([
-    COMMIT_ENDPOINT,
-    RELEASES_ENDPOINT,
-    TEST_ENDPOINT,
-  ])("an API error at %s is not a deferral", async (endpoint) => {
-    const result = await runScript("prepare-release.sh", {
-      ...eligibilityRoutes(),
-      [endpoint]: { exitCode: 2 },
-    });
-    expect(result.exitCode).not.toBe(0);
-    expect(result.outputs.ready).toBe("false");
-    expect(result.stdout).not.toContain("Deferred");
-  });
+  test.each([COMMIT_ENDPOINT, RELEASES_ENDPOINT, TEST_ENDPOINT])(
+    "an API error at %s is not a deferral",
+    async (endpoint) => {
+      const result = await runScript("prepare-release.sh", {
+        ...eligibilityRoutes(),
+        [endpoint]: { exitCode: 2 },
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.outputs.ready).toBe("false");
+      expect(result.stdout).not.toContain("Deferred");
+    },
+  );
 
   test("a tag discovery API error cannot look like no tags", async () => {
     const result = await runScript(

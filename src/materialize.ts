@@ -72,10 +72,7 @@ import { findDestinationPathCollision } from "./path-collision";
 import { legacyShaAtCommit } from "./lock-verify";
 
 export type MaterializeAction =
-  | "reconciled"
-  | "would-reconcile"
-  | "already-current"
-  | "kept-local";
+  "reconciled" | "would-reconcile" | "already-current" | "kept-local";
 
 export interface MaterializeResult {
   key: string;

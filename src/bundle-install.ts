@@ -51,11 +51,7 @@ import {
 export type BundleScope = "project" | "local";
 
 export type MemberPlanStatus =
-  | "install"
-  | "already-installed"
-  | "refused"
-  | "missing"
-  | "cross-scope";
+  "install" | "already-installed" | "refused" | "missing" | "cross-scope";
 
 export interface MemberPlan {
   kind: ItemKind;

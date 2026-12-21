@@ -64,64 +64,64 @@ async function breakPin(lockPath: string, mode: Break): Promise<void> {
   await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
 }
 
-describe.each([
-  "v4",
-  "v3",
-] as const)("fragment apply and revert verify the locked pin (%s)", (mode) => {
-  // `revert` writes the lock, so it refuses a version 3 lock before it
-  // reads any fragment. Only `apply` reaches the legacy hash path.
-  const verbs =
-    mode === "v3" ? (["apply"] as const) : (["apply", "revert"] as const);
-  for (const verb of verbs) {
-    test(
-      `${verb} refuses a contradictory pin and writes nothing`,
+describe.each(["v4", "v3"] as const)(
+  "fragment apply and revert verify the locked pin (%s)",
+  (mode) => {
+    // `revert` writes the lock, so it refuses a version 3 lock before it
+    // reads any fragment. Only `apply` reaches the legacy hash path.
+    const verbs =
+      mode === "v3" ? (["apply"] as const) : (["apply", "revert"] as const);
+    for (const verb of verbs) {
+      test(
+        `${verb} refuses a contradictory pin and writes nothing`,
+        async () => {
+          const { project, run, output, lockPath } = await fragmentProject(
+            `capshelf-fragment-pin-${verb}-${mode}`,
+          );
+          await breakPin(lockPath, mode);
+          await rm(output);
+          const lockBefore = await readFile(lockPath);
+          const metaBefore = await readFile(manifestPath(project));
+
+          const result = await run([verb, "settings/demo", "--json"]);
+          expect(result.exitCode).not.toBe(0);
+          // `apply` reports the refusal as an item row. `revert` fails the
+          // command, so its message is the error on stderr.
+          const text =
+            verb === "apply"
+              ? String(objectItems(jsonOutput(result), "items")[0]!.error)
+              : result.stderr.toString();
+          expect(text).toContain("settings/demo");
+          expect(text).toContain("but lock expects");
+          expect(text).toContain("capshelf update settings/demo");
+          expect(existsSync(output)).toBe(false);
+          expect(await readFile(lockPath)).toEqual(lockBefore);
+          expect(await readFile(manifestPath(project))).toEqual(metaBefore);
+        },
+        CLI_INTEGRATION_TEST_TIMEOUT_MS,
+      );
+    }
+
+    // `update` writes the lock, so a version 3 lock needs `lock migrate` first.
+    test.skipIf(mode === "v3")(
+      "update repairs the contradictory pin",
       async () => {
-        const { project, run, output, lockPath } = await fragmentProject(
-          `capshelf-fragment-pin-${verb}-${mode}`,
+        const { run, output, lockPath } = await fragmentProject(
+          `capshelf-fragment-pin-update-${mode}`,
         );
         await breakPin(lockPath, mode);
         await rm(output);
-        const lockBefore = await readFile(lockPath);
-        const metaBefore = await readFile(manifestPath(project));
-
-        const result = await run([verb, "settings/demo", "--json"]);
-        expect(result.exitCode).not.toBe(0);
-        // `apply` reports the refusal as an item row. `revert` fails the
-        // command, so its message is the error on stderr.
-        const text =
-          verb === "apply"
-            ? String(objectItems(jsonOutput(result), "items")[0]!.error)
-            : result.stderr.toString();
-        expect(text).toContain("settings/demo");
-        expect(text).toContain("but lock expects");
-        expect(text).toContain("capshelf update settings/demo");
-        expect(existsSync(output)).toBe(false);
-        expect(await readFile(lockPath)).toEqual(lockBefore);
-        expect(await readFile(manifestPath(project))).toEqual(metaBefore);
+        const updated = await run(["update", "settings/demo", "--yes"]);
+        expect(updated.exitCode).toBe(0);
+        const lock = await file(lockPath).json();
+        expect(lock.items[KEY].sourcePinDigest).not.toBe("0".repeat(64));
+        const applied = await run(["apply", "settings/demo", "--json"]);
+        expect(applied.exitCode).toBe(0);
       },
       CLI_INTEGRATION_TEST_TIMEOUT_MS,
     );
-  }
-
-  // `update` writes the lock, so a version 3 lock needs `lock migrate` first.
-  test.skipIf(mode === "v3")(
-    "update repairs the contradictory pin",
-    async () => {
-      const { run, output, lockPath } = await fragmentProject(
-        `capshelf-fragment-pin-update-${mode}`,
-      );
-      await breakPin(lockPath, mode);
-      await rm(output);
-      const updated = await run(["update", "settings/demo", "--yes"]);
-      expect(updated.exitCode).toBe(0);
-      const lock = await file(lockPath).json();
-      expect(lock.items[KEY].sourcePinDigest).not.toBe("0".repeat(64));
-      const applied = await run(["apply", "settings/demo", "--json"]);
-      expect(applied.exitCode).toBe(0);
-    },
-    CLI_INTEGRATION_TEST_TIMEOUT_MS,
-  );
-});
+  },
+);
 
 describe("fragment apply and revert with a correct pin", () => {
   for (const verb of ["apply", "revert"] as const) {

@@ -31,9 +31,7 @@ export interface PickRequest {
 }
 
 export type PickUnavailableReason =
-  | "no-terminal"
-  | "dumb-terminal"
-  | "empty-shelf";
+  "no-terminal" | "dumb-terminal" | "empty-shelf";
 
 export type PickOutcome =
   | {

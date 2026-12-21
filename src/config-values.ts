@@ -1,12 +1,7 @@
 import { z } from "zod";
 
 export type ConfigValue =
-  | null
-  | boolean
-  | number
-  | string
-  | ConfigValue[]
-  | ConfigObject;
+  null | boolean | number | string | ConfigValue[] | ConfigObject;
 
 export interface ConfigObject {
   [key: string]: ConfigValue;

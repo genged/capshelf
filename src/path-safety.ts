@@ -17,8 +17,7 @@ export type ConfinementPolicy = "inside" | "deny";
  * lie outside any root.
  */
 export type MutationScope =
-  | { root: string; policy?: ConfinementPolicy }
-  | { exempt: string };
+  { root: string; policy?: ConfinementPolicy } | { exempt: string };
 
 export function dataRepoScope(dataRepo: string): MutationScope {
   return { root: dataRepo, policy: "deny" };

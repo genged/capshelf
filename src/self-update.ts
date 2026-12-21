@@ -85,8 +85,7 @@ interface FreshCheckOptions {
 }
 
 type FreshCheckResult =
-  | { ok: true; status: SelfUpdateStatus }
-  | { ok: false; message: string };
+  { ok: true; status: SelfUpdateStatus } | { ok: false; message: string };
 
 type InstallerDetection =
   | { kind: "homebrew" }

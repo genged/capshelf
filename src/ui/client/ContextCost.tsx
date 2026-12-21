@@ -114,7 +114,9 @@ function ContextTile({ line }: { line: ContextCostLine }) {
               <Icon name="alert" /> <span class="mono">{skill.path}</span>
               <span class="muted">
                 {" "}
-                · long description, about {formatTokens(skill.estimatedTokens)}{" "}
+                · long description, about {formatTokens(
+                  skill.estimatedTokens,
+                )}{" "}
                 tokens
               </span>
             </li>

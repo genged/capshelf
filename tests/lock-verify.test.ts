@@ -202,50 +202,61 @@ describe("verifyDataLockEntries", () => {
       'model = "one"\n',
       'model = "two"\n',
     ],
-  ] as const)("legacy %s fragment entry", (kind, name, itemPath, relPath, first, second) => {
-    test("is accepted when the sha matches the commit", async () => {
-      const dataRepo = await tempRepo();
-      const commit = await commitFile(dataRepo, relPath, first);
-      const sha = hashNamedContents([{ name: relPath, content: first }]);
+  ] as const)(
+    "legacy %s fragment entry",
+    (kind, name, itemPath, relPath, first, second) => {
+      test("is accepted when the sha matches the commit", async () => {
+        const dataRepo = await tempRepo();
+        const commit = await commitFile(dataRepo, relPath, first);
+        const sha = hashNamedContents([{ name: relPath, content: first }]);
 
-      await verifyDataLockEntries(
-        dataRepo,
-        manifestWith("greet"),
-        legacyLock(kind, name, sha, commit),
-      );
-    });
-
-    test("is refused when the content changed at the commit", async () => {
-      const dataRepo = await tempRepo();
-      await commitFile(dataRepo, relPath, first);
-      const changed = await commitFile(dataRepo, relPath, second);
-      const lockedSha = hashNamedContents([{ name: relPath, content: first }]);
-      const actualSha = hashNamedContents([{ name: relPath, content: second }]);
-
-      await expect(
-        verifyDataLockEntries(
+        await verifyDataLockEntries(
           dataRepo,
           manifestWith("greet"),
-          legacyLock(kind, name, lockedSha, changed),
-        ),
-      ).rejects.toThrow(
-        `source ${itemPath} at ${changed} hashes to ${actualSha}, but lock expects ${lockedSha}`,
-      );
-    });
+          legacyLock(kind, name, sha, commit),
+        );
+      });
 
-    test("gives the missing-commit message when the commit has none of its files", async () => {
-      const dataRepo = await tempRepo();
-      const commit = await commitFile(dataRepo, "skills/other/SKILL.md", "x\n");
+      test("is refused when the content changed at the commit", async () => {
+        const dataRepo = await tempRepo();
+        await commitFile(dataRepo, relPath, first);
+        const changed = await commitFile(dataRepo, relPath, second);
+        const lockedSha = hashNamedContents([
+          { name: relPath, content: first },
+        ]);
+        const actualSha = hashNamedContents([
+          { name: relPath, content: second },
+        ]);
 
-      await expect(
-        verifyDataLockEntries(
+        await expect(
+          verifyDataLockEntries(
+            dataRepo,
+            manifestWith("greet"),
+            legacyLock(kind, name, lockedSha, changed),
+          ),
+        ).rejects.toThrow(
+          `source ${itemPath} at ${changed} hashes to ${actualSha}, but lock expects ${lockedSha}`,
+        );
+      });
+
+      test("gives the missing-commit message when the commit has none of its files", async () => {
+        const dataRepo = await tempRepo();
+        const commit = await commitFile(
           dataRepo,
-          manifestWith("greet"),
-          legacyLock(kind, name, "0".repeat(64), commit),
-        ),
-      ).rejects.toThrow(`does not contain commit ${commit}`);
-    });
-  });
+          "skills/other/SKILL.md",
+          "x\n",
+        );
+
+        await expect(
+          verifyDataLockEntries(
+            dataRepo,
+            manifestWith("greet"),
+            legacyLock(kind, name, "0".repeat(64), commit),
+          ),
+        ).rejects.toThrow(`does not contain commit ${commit}`);
+      });
+    },
+  );
 
   test("gives the missing-commit message for a digest-pinned entry at an unknown commit", async () => {
     const dataRepo = await tempRepo();

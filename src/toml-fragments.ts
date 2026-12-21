@@ -44,11 +44,8 @@ export function stringifyTomlConfig(value: ConfigObject): string {
 
 export function tomlTextHasComments(raw: string): boolean {
   let state:
-    | "normal"
-    | "basic"
-    | "literal"
-    | "multiline-basic"
-    | "multiline-literal" = "normal";
+    "normal" | "basic" | "literal" | "multiline-basic" | "multiline-literal" =
+    "normal";
 
   for (let index = 0; index < raw.length; index += 1) {
     const rest = raw.slice(index);
