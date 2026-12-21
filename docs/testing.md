@@ -283,8 +283,37 @@ mode to wait for the diff. It then closes the pane and promotes the row.
 
 The pull-request lane type-checks, runs the unit and smoke suites, builds
 `dist/capshelf`, and then runs the E2E suite against that exact file. A
-separate lint job in the same workflow runs Biome and the Oxlint anti-slop
-check.
+separate lint job in the same workflow runs Biome and the anti-slop check.
+
+## Lint
+
+`bun run lint` runs Biome, then `bun lint --no-script`. `bun lint` is the
+linter built into Bun 1.5. It reads `.oxlintrc.json`, loads the anti-slop
+plugin in `tools/oxlint/anti-slop/`, and prints findings in the Oxlint format.
+`--no-script` is necessary. Without it, `bun lint` runs the `lint` script of
+`package.json`.
+
+`bun lint --no-script --doctor` shows which rules run natively and which run
+in JavaScript. The 15 anti-slop rules run in JavaScript.
+
+This step replaced `bun --bun oxlint`. The two were compared on Bun 1.5.0 and
+Oxlint 1.81.0. They reported the same findings for a file with a known
+violation of each anti-slop rule, and for the full tree.
+
+The step has no special memory requirement. This reverses an earlier
+conclusion. Oxlint 1.81.0 reserves one anonymous mapping of approximately
+6 GiB for each thread when a config has a JS plugin. The default Linux setting is
+`vm.overcommit_memory = 0`. With this setting, the kernel refuses that
+mapping on a machine with 6 GiB or less of RAM plus swap. Oxlint then stops
+before it lints a file. The upstream report is
+[oxc issue 20331](https://github.com/oxc-project/oxc/issues/20331). The
+workaround was `sudo sysctl vm.overcommit_memory=1`, or more swap. `bun lint`
+does not make that reservation. It passes on a machine with 3.9 GB of RAM, no
+swap, and `vm.overcommit_memory = 0`, where Oxlint stops.
+
+The `oxlint` package stays a devDependency for the config schema that
+`.oxlintrc.json` names. The `@oxlint/plugins` package stays because the
+plugin imports `defineRule` and `eslintCompatPlugin` from it.
 
 A release needs two things for the same commit: a version tag, and a
 successful Test run. Only same-repository `push` and `workflow_dispatch` runs

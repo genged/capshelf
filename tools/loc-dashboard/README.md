@@ -74,9 +74,10 @@ use the dashboard.
   `bunfig.toml`, and the badge says whether the run meets it. Failing tests
   are named. The least covered files are listed with a meter that turns
   orange below the line threshold.
-- Oxlint runs `bun --bun oxlint --format json` and counts findings by
-  severity, rule, and file. Exit code 1 means findings; higher exit codes
-  are reported as a failure.
+- The Oxlint card runs `bun lint --no-script --format json` and counts
+  findings by severity, rule, and file. `bun lint` reads `.oxlintrc.json`
+  and prints the Oxlint JSON format. Exit code 1 means findings. A higher
+  exit code is reported as a failure.
 - Runs are stored in `$XDG_CACHE_HOME/loc-dashboard/<hash>.json`, or
   `~/.cache/loc-dashboard/`, one file per repository path, newest 200 runs.
   The card names the commit and says when tracked files had uncommitted

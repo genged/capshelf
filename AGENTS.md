@@ -58,16 +58,17 @@ More info: `docs/architecture.md`, `docs/cli.md`, `docs/testing.md`
 - `bun run build:ui` bundles the web UI client into `src/ui/generated/`.
   `bun install`, `bun run build`, and `bun run test` run it first. A source
   run needs the generated files, because `src/ui/assets.ts` imports them.
-- `bun run lint` runs Biome, then Oxlint with the anti-slop plugin in
-  `tools/oxlint/anti-slop/`. `bun run lint:fix` writes safe Biome fixes and
+- `bun run lint` runs Biome, then `bun lint --no-script` with the anti-slop
+  plugin in `tools/oxlint/anti-slop/`. `bun run lint:fix` writes safe Biome fixes and
   `bun run format` reformats only. Biome is provided in CI by the
   `biomejs/setup-biome` action; locally install it (`bunx @biomejs/biome`,
   Homebrew, or as a devDependency once the lockfile is regenerated).
-- `bun run lint:anti-slop` runs only the Oxlint part. The config is
-  `.oxlintrc.json`. It also enables the native correctness category and a
-  few import, equality, and assertion rules at error, and five style rules
-  at warn. Oxlint runs under Bun because the plugin is TypeScript. The CI
-  lint job runs Biome and this check.
+- `bun run lint:anti-slop` runs only the `bun lint` part. `bun lint` is the
+  linter built into Bun. It reads the Oxlint config, `.oxlintrc.json`, and
+  reports what Oxlint reports. The config also enables the native
+  correctness category and a few import, equality, and assertion rules at
+  error. `--no-script` is necessary, because without it `bun lint` runs the
+  `lint` script. The CI lint job runs Biome and this check.
 - `bun run test` runs the unit test suite with four worker processes.
 - `make smoke` runs all smoke tests with four worker processes.
 - `make smoke-modes`, `make smoke-skills`, `make smoke-settings`, and
