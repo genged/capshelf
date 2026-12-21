@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint and format (Biome and anti-slop)
+    name: Lint and format (Biome, bun fmt, and anti-slop)
     runs-on: ubuntu-latest
 
     steps:
@@ -42,6 +42,9 @@ jobs:
 
       - name: Set up Bun
         uses: ./.github/actions/bun-toolchain
+
+      - name: Check the format
+        run: bun run format --check
 
       - name: Run the anti-slop check
         run: bun run lint:anti-slop
