@@ -5,7 +5,7 @@
 bun install
 bun run src/cli.ts <verb> [args]   # run from source
 bun run test                       # unit tests (4 workers)
-bun run lint                       # Biome, then Oxlint with the anti-slop plugin
+bun run lint                       # Biome, then bun lint with the anti-slop plugin
 make smoke                         # smoke suites (4 workers)
 make e2e                           # build dist/capshelf, then run the e2e suite
 make check                         # typecheck, lint, docs freeze, tests, smoke, e2e

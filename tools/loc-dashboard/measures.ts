@@ -333,19 +333,19 @@ async function runCoverage(
 async function runOxlint(repo: string): Promise<OxlintResult | MeasureFailure> {
   const result = await spawn(
     repo,
-    ["bun", "--bun", "oxlint", "--format", "json"],
+    ["bun", "lint", "--no-script", "--format", "json"],
     OXLINT_TIMEOUT_MS,
   );
   // Exit 1 means findings. Anything above is a crash or a bad invocation.
   if (result.exit > 1) {
     return {
-      error: `oxlint exited ${result.exit}: ${lastLines(result.stderr)}`,
+      error: `bun lint exited ${result.exit}: ${lastLines(result.stderr)}`,
     };
   }
   try {
     return summarizeOxlint(result.stdout, result.durationMs);
   } catch {
-    return { error: `oxlint printed no JSON: ${lastLines(result.stderr)}` };
+    return { error: `bun lint printed no JSON: ${lastLines(result.stderr)}` };
   }
 }
 
