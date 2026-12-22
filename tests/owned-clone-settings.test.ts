@@ -1,8 +1,9 @@
 import { $ } from "bun";
 import { describe, expect, test } from "bun:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { lockPath } from "../src/paths";
 import { CLI_INTEGRATION_TEST_TIMEOUT_MS, tempDir } from "./cli-fixtures";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
@@ -79,6 +80,7 @@ async function editSettings(
   project: string,
   change: (settings: {
     model?: string;
+    effort?: string;
     permissions: { allow: string[]; deny: string[] };
   }) => void,
 ): Promise<void> {
@@ -223,4 +225,233 @@ describe("settings edited in the project file", () => {
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
+
+  describe("--pick of a path that names no value", () => {
+    async function snapshot(project: string, remote: string) {
+      return {
+        refs: await $`git -C ${remote} for-each-ref`.text(),
+        lock: await readFile(lockPath(project), "utf-8"),
+        settings: await readFile(settingsPath(project), "utf-8"),
+      };
+    }
+
+    test(
+      "a missing pick exits 3, names the pick and the file, and changes nothing",
+      async () => {
+        const { run, project, remote } = await setup("direct");
+        await editSettings(project, (settings) => {
+          settings.effort = "high";
+        });
+        const before = await snapshot(project, remote);
+        const refused = run(project, [
+          "promote",
+          "settings/tools",
+          "--pick",
+          "modle",
+          "--yes",
+        ]);
+        expect(refused.exitCode).toBe(3);
+        expect(refused.stderr).toContain("modle");
+        expect(refused.stderr).toContain(join(".claude", "settings.json"));
+        expect(await snapshot(project, remote)).toEqual(before);
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "a valid pick with a missing pick publishes nothing",
+      async () => {
+        const { run, project, remote } = await setup("direct");
+        await editSettings(project, (settings) => {
+          settings.effort = "high";
+        });
+        const before = await snapshot(project, remote);
+        const refused = run(project, [
+          "promote",
+          "settings/tools",
+          "--pick",
+          "effort",
+          "--pick",
+          "modle",
+          "--yes",
+        ]);
+        expect(refused.exitCode).toBe(3);
+        expect(refused.stderr).toContain("modle");
+        expect(await snapshot(project, remote)).toEqual(before);
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test.each(["constructor", "toString", "__proto__", "permissions.toString"])(
+      "an inherited name %s is refused with exit 3 and changes nothing",
+      async (pick) => {
+        const { run, project, remote } = await setup("direct");
+        const before = await snapshot(project, remote);
+        const refused = run(project, [
+          "promote",
+          "settings/tools",
+          "--pick",
+          pick,
+          "--yes",
+        ]);
+        expect(refused.exitCode).toBe(3);
+        expect(refused.stderr).toContain(pick);
+        expect(await snapshot(project, remote)).toEqual(before);
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "a valid pick with an inherited name publishes nothing",
+      async () => {
+        const { run, project, remote } = await setup("direct");
+        await editSettings(project, (settings) => {
+          settings.effort = "high";
+        });
+        const before = await snapshot(project, remote);
+        const refused = run(project, [
+          "promote",
+          "settings/tools",
+          "--pick",
+          "effort",
+          "--pick",
+          "constructor",
+          "--yes",
+        ]);
+        expect(refused.exitCode).toBe(3);
+        expect(refused.stderr).toContain("constructor");
+        expect(await snapshot(project, remote)).toEqual(before);
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "--json reports the error with exit 3",
+      async () => {
+        const { run, project } = await setup("direct");
+        const refused = run(project, [
+          "promote",
+          "settings/tools",
+          "--pick",
+          "modle",
+          "--json",
+        ]);
+        expect(refused.exitCode).toBe(3);
+        const report = JSON.parse(refused.stdout || refused.stderr);
+        expect(JSON.stringify(report)).toContain("modle");
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "a missing pick with no generated output exits 3 and changes nothing",
+      async () => {
+        const { run, project, remote } = await setup("direct");
+        await rm(settingsPath(project));
+        const refs = await $`git -C ${remote} for-each-ref`.text();
+        const lock = await readFile(lockPath(project), "utf-8");
+        const refused = run(project, [
+          "promote",
+          "settings/tools",
+          "--pick",
+          "modle",
+          "--yes",
+        ]);
+        expect(refused.exitCode).toBe(3);
+        expect(refused.stderr).toContain("modle");
+        expect(refused.stderr).toContain("no generated output exists");
+        expect(await $`git -C ${remote} for-each-ref`.text()).toBe(refs);
+        expect(await readFile(lockPath(project), "utf-8")).toBe(lock);
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "promote without --pick and with no generated output is unchanged",
+      async () => {
+        const { run, project, remote } = await setup("direct");
+        await rm(settingsPath(project));
+        const refs = await $`git -C ${remote} for-each-ref`.text();
+        const result = run(project, ["promote", "settings/tools", "--yes"]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("already-current");
+        expect(await $`git -C ${remote} for-each-ref`.text()).toBe(refs);
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "a pick of a value the fragment already gives stays already-current",
+      async () => {
+        const { run, project } = await setup("direct");
+        const result = run(project, [
+          "promote",
+          "settings/tools",
+          "--pick",
+          "model",
+          "--yes",
+        ]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("already-current");
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "an mcp fragment accepts a pick that exists in one output only",
+      async () => {
+        const { run, project, remote, seed } = await setup("direct");
+        await mkdir(join(seed, "mcp", "gh"), { recursive: true });
+        await writeFile(
+          join(seed, "mcp", "gh", "claude.json"),
+          '{"mcpServers":{"gh":{"command":"gh-mcp"}}}\n',
+        );
+        await writeFile(
+          join(seed, "mcp", "gh", "codex.toml"),
+          '[mcp_servers.gh]\ncommand = "gh-mcp"\n',
+        );
+        await $`git -C ${seed} add -A`.quiet();
+        await $`git -C ${seed} commit -qm ${"mcp"}`.quiet();
+        await $`git -C ${seed} push -q origin main`.quiet();
+        expect(run(project, ["add", "mcp/gh", "--yes"]).exitCode).toBe(0);
+
+        const mcpPath = join(project, ".mcp.json");
+        const mcp = JSON.parse(await readFile(mcpPath, "utf-8"));
+        mcp.mcpServers.gh.env = { TOKEN: "x" };
+        await writeFile(mcpPath, JSON.stringify(mcp));
+        const codexPath = join(project, ".codex", "config.toml");
+        await writeFile(
+          codexPath,
+          `${await readFile(codexPath, "utf-8")}[mcp_servers.cx]\ncommand = "cx"\n`,
+        );
+
+        const before = await snapshot(project, remote);
+        const refused = run(project, [
+          "promote",
+          "mcp/gh",
+          "--pick",
+          "mcpServers.nw",
+          "--yes",
+        ]);
+        expect(refused.exitCode).toBe(3);
+        expect(refused.stderr).toContain("mcpServers.nw");
+        expect(refused.stderr).toContain(".mcp.json");
+        expect(refused.stderr).toContain(join(".codex", "config.toml"));
+        expect(await snapshot(project, remote)).toEqual(before);
+
+        const accepted = run(project, [
+          "promote",
+          "mcp/gh",
+          "--pick",
+          "mcp_servers.cx",
+          "--yes",
+        ]);
+        expect(accepted.exitCode).toBe(0);
+        expect(
+          await $`git -C ${remote} show ${"main:mcp/gh/codex.toml"}`.text(),
+        ).toContain("mcp_servers.cx");
+      },
+      CLI_INTEGRATION_TEST_TIMEOUT_MS,
+    );
+  });
 });
