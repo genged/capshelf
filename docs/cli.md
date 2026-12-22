@@ -542,7 +542,8 @@ at its locked commit and compares them with the file:
 
 List order is not a change: lists compare as sets. `--pick` takes a dotted
 path, such as `permissions.deny`, and is repeatable. For a list, it adds the
-entries that no other fragment gives.
+entries that no other fragment gives. `promote` refuses a pick that names no
+value in the output, with exit 3. The refusal publishes nothing.
 
 `status` names the changed values of a fragment, for example `changed in the
 project: model changed — promote to share, apply to drop`. `apply` rewrites
