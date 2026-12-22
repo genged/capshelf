@@ -226,7 +226,7 @@ export function LocChart({
       <div
         ref={host}
         class="chart"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: the chart takes arrow keys, Home, End, and Escape
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the chart takes arrow keys, Home, End, and Escape
         tabIndex={0}
         role="application"
         aria-label={`Lines over time. ${lastValues || "No lines yet"} at the end of the range. Arrow keys move between commits.`}

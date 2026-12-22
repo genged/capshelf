@@ -93,7 +93,7 @@ async function buildClient(): Promise<Bundle> {
     sourcemap: "none",
   });
   if (!result.success) {
-    for (const log of result.logs) console.error(String(log));
+    for (const log of result.logs) console.error(log);
     throw new Error("the client bundle failed to build");
   }
   let js = "";

@@ -41,6 +41,7 @@ export function parseLcov(text: string): CoverageFile[] {
       };
       files.push(current);
     } else if (current === null) {
+      // A record line before the first file line has no file to count for.
     } else if (line.startsWith("LF:")) {
       current.linesFound = Number(line.slice(3));
     } else if (line.startsWith("LH:")) {

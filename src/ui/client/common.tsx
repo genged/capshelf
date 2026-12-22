@@ -32,7 +32,7 @@ export function CopyButton({
     <button
       type="button"
       class={`copy-button${compact ? " is-compact" : ""}${state !== "idle" ? ` is-${state}` : ""}`}
-      onClick={onClick}
+      onClick={() => void onClick()}
       aria-label={
         state === "idle" ? label : state === "copied" ? "Copied" : "Copy failed"
       }

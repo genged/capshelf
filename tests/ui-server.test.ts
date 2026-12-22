@@ -396,8 +396,9 @@ describe("capshelf ui server", () => {
           if (!isConfigObject(entry) || entry.source !== "data") {
             return [key, entry];
           }
-          const { sourcePinDigest, ...rest } = entry;
-          return [key, { ...rest, sha: String(sourcePinDigest).slice(0, 12) }];
+          const { sourcePinDigest: _digest, ...rest } = entry;
+          const sha = stringField(entry, "sourcePinDigest").slice(0, 12);
+          return [key, { ...rest, sha }];
         }),
       ),
     };

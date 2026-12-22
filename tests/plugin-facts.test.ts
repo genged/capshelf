@@ -19,7 +19,7 @@ test("plugin-root matches CLAUDE_PLUGIN_ROOT and CODEX_PLUGIN_ROOT, not PLUGIN_R
     agentNames: [],
     workflowNames: [],
     files: [
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal text "${CLAUDE_PLUGIN_ROOT}" is the fixture, not an interpolation.
+      // eslint-disable-next-line no-template-curly-in-string -- the literal text "${CLAUDE_PLUGIN_ROOT}" is the fixture, not an interpolation.
       { path: "SKILL.md", text: "reads ${CLAUDE_PLUGIN_ROOT}/x" },
       { path: "scripts/run.sh", text: "echo $CODEX_PLUGIN_ROOT" },
       { path: "notes.md", text: "see PLUGIN_ROOT for details" },
@@ -108,7 +108,7 @@ test("scanSkillFiles leaves out a reason with no refs and orders the reasons it 
     agentNames: ["worker"],
     workflowNames: [],
     files: [
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal text "${CLAUDE_PLUGIN_ROOT}" is the fixture, not an interpolation.
+      // eslint-disable-next-line no-template-curly-in-string -- the literal text "${CLAUDE_PLUGIN_ROOT}" is the fixture, not an interpolation.
       { path: "SKILL.md", text: "p:worker and ${CLAUDE_PLUGIN_ROOT}" },
     ],
   });

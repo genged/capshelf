@@ -217,7 +217,7 @@ export async function countBlobs(
   })();
   const writer = proc.stdin;
   for (let index = 0; index < blobs.length; index += 500) {
-    writer.write(`${blobs.slice(index, index + 500).join("\n")}\n`);
+    await writer.write(`${blobs.slice(index, index + 500).join("\n")}\n`);
     await writer.flush();
   }
   await writer.end();

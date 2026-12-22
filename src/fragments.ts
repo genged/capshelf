@@ -81,7 +81,7 @@ export interface FragmentOutputSpec {
   format: FragmentFormat;
   outputPath(project: string): string;
   normalizeOutput(value: ConfigObject): ConfigObject;
-  isSyntheticOnly(value: ConfigObject): boolean;
+  isSyntheticOnly: (value: ConfigObject) => boolean;
   validateFragment(value: ConfigObject, label: string): ConfigObject;
   parse(raw: string, label: string): ConfigObject;
   stringify(value: ConfigObject): string;
