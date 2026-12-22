@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint and format (bun fmt and bun lint)
+    name: Lint and format
     runs-on: ubuntu-latest
 
     steps:
