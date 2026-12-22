@@ -211,7 +211,7 @@ function parseSkillsShLock(text: string): ConfigObject {
   const version = value.version;
   if (version !== undefined && version !== SKILLS_SH_VERSION) {
     throw new PreconditionError(
-      `${SKILLS_SH_FILE} declares version ${String(version)}; capshelf supports version ${SKILLS_SH_VERSION} only`,
+      `${SKILLS_SH_FILE} declares version ${JSON.stringify(version)}; capshelf supports version ${SKILLS_SH_VERSION} only`,
       { hint: "upgrade capshelf, or remove the skill with skills.sh instead" },
     );
   }

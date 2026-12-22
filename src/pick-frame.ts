@@ -9,7 +9,7 @@ import { showsGroupHeadings } from "./pick-tabs";
 import type { PickTab } from "./pick-tabs";
 
 export interface PickPalette {
-  accent(text: string): string;
+  accent: (text: string) => string;
   dim(text: string): string;
   disabled(text: string): string;
 }

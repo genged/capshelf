@@ -62,20 +62,26 @@ export interface World {
     command: readonly string[],
     options?: CommandOptions,
   ): Promise<CommandResult>;
-  describe(result: CommandResult, notes?: readonly string[]): string;
+  readonly describe: (
+    result: CommandResult,
+    notes?: readonly string[],
+  ) => string;
 }
 
 /** Narrow interface that keeps the world and Git modules acyclic. */
 export interface WorldRunner {
   readonly stage: string;
   readonly env: Readonly<Record<string, string>>;
-  path(...parts: string[]): string;
-  run(
+  readonly path: (...parts: string[]) => string;
+  readonly run: (
     cwd: string,
     command: readonly string[],
     options?: CommandOptions,
-  ): Promise<CommandResult>;
-  describe(result: CommandResult, notes?: readonly string[]): string;
+  ) => Promise<CommandResult>;
+  readonly describe: (
+    result: CommandResult,
+    notes?: readonly string[],
+  ) => string;
 }
 
 /**

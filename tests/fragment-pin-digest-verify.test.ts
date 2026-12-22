@@ -89,7 +89,9 @@ describe.each(["v4", "v3"] as const)(
           // command, so its message is the error on stderr.
           const text =
             verb === "apply"
-              ? String(objectItems(jsonOutput(result), "items")[0]!.error)
+              ? JSON.stringify(
+                  objectItems(jsonOutput(result), "items")[0]!.error,
+                )
               : result.stderr.toString();
           expect(text).toContain("settings/demo");
           expect(text).toContain("but lock expects");

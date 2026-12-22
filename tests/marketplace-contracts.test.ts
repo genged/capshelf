@@ -109,135 +109,126 @@ function zipEntryMetadata(
 }
 
 describe("marketplace observable contracts", () => {
-  // biome-ignore format: Preserve readable indentation for this long workflow.
-  test(
-    "read commands and mutations expose stable target-specific JSON",
-    async () => {
-      const { repo, run } = await fixture();
-      for (const target of ["claude", "codex"] as const) {
-        const result = await init(run, repo, target);
-        expect(result.exitCode).toBe(0);
-        expect(jsonOutput(result)).toMatchObject({
-          verb: "marketplace-init",
-          action: "updated",
-          target,
-          dataRepoHasOrigin: false,
-        });
-      }
-      expect(
-        (await create(run, repo, "claude", "engineering", "review")).exitCode,
-      ).toBe(0);
-      expect(
-        (await create(run, repo, "codex", "engineering", "testing")).exitCode,
-      ).toBe(0);
-
-      const listing = await run([
-        "--data",
-        repo,
-        "marketplace",
-        "ls",
-        "--json",
-      ]);
-      expect(listing.exitCode).toBe(0);
-      const targets = objectItems(jsonOutput(listing), "targets");
-      expect(targets).toHaveLength(2);
-      expect(targets[0]).toMatchObject({
-        target: "claude",
-        sourcePath: join(repo, ".claude-plugin/marketplace.json"),
-      });
-      expect(targets[1]).toMatchObject({
-        target: "codex",
-        projection: "current",
-        sourcePath: join(repo, "codex/plugin-definitions/marketplace.json"),
-        nativeMarketplacePath: join(repo, ".agents/plugins/marketplace.json"),
-      });
-
-      const shown = await run([
-        "--data",
-        repo,
-        "marketplace",
-        "show",
-        "engineering",
-        "--json",
-      ]);
-      const matches = objectItems(jsonOutput(shown), "plugins");
-      expect(matches.map((entry) => [entry.target, entry.skills])).toEqual([
-        ["claude", ["skills/review"]],
-        ["codex", ["skills/testing"]],
-      ]);
-
-      const added = await run([
-        "--data",
-        repo,
-        "marketplace",
-        "plugin",
-        "add-skill",
-        "engineering",
-        "review",
-        "--target",
-        "codex",
-        "--json",
-      ]);
-      expect(jsonOutput(added)).toMatchObject({
-        verb: "marketplace-plugin-add-skill",
+  // prettier-ignore
+  // Preserve readable indentation for this long workflow.
+  test("read commands and mutations expose stable target-specific JSON", async () => {
+    const { repo, run } = await fixture();
+    for (const target of ["claude", "codex"] as const) {
+      const result = await init(run, repo, target);
+      expect(result.exitCode).toBe(0);
+      expect(jsonOutput(result)).toMatchObject({
+        verb: "marketplace-init",
         action: "updated",
-        target: "codex",
-        plugin: "engineering",
-        skillsAdded: ["skills/review"],
+        target,
         dataRepoHasOrigin: false,
       });
-      const noOp = await run([
-        "--data",
-        repo,
-        "marketplace",
-        "plugin",
-        "add-skill",
-        "engineering",
-        "review",
-        "--target",
-        "codex",
-        "--json",
-      ]);
-      expect(jsonOutput(noOp)).toMatchObject({
-        verb: "marketplace-plugin-add-skill",
-        action: "unchanged",
-        skillsAdded: [],
-        committed: false,
-      });
-      const removed = await run([
-        "--data",
-        repo,
-        "marketplace",
-        "plugin",
-        "remove-skill",
-        "engineering",
-        "testing",
-        "--target",
-        "codex",
-        "--json",
-      ]);
-      expect(jsonOutput(removed)).toMatchObject({
-        verb: "marketplace-plugin-remove-skill",
-        skillsRemoved: ["skills/testing"],
-      });
-      expect(
-        (
-          await run([
-            "--data",
-            repo,
-            "marketplace",
-            "plugin",
-            "remove-skill",
-            "engineering",
-            "review",
-            "--target",
-            "codex",
-          ])
-        ).exitCode,
-      ).toBe(3);
-    },
-    CLI_INTEGRATION_TEST_TIMEOUT_MS,
-  );
+    }
+    expect(
+      (await create(run, repo, "claude", "engineering", "review")).exitCode,
+    ).toBe(0);
+    expect(
+      (await create(run, repo, "codex", "engineering", "testing")).exitCode,
+    ).toBe(0);
+
+    const listing = await run(["--data", repo, "marketplace", "ls", "--json"]);
+    expect(listing.exitCode).toBe(0);
+    const targets = objectItems(jsonOutput(listing), "targets");
+    expect(targets).toHaveLength(2);
+    expect(targets[0]).toMatchObject({
+      target: "claude",
+      sourcePath: join(repo, ".claude-plugin/marketplace.json"),
+    });
+    expect(targets[1]).toMatchObject({
+      target: "codex",
+      projection: "current",
+      sourcePath: join(repo, "codex/plugin-definitions/marketplace.json"),
+      nativeMarketplacePath: join(repo, ".agents/plugins/marketplace.json"),
+    });
+
+    const shown = await run([
+      "--data",
+      repo,
+      "marketplace",
+      "show",
+      "engineering",
+      "--json",
+    ]);
+    const matches = objectItems(jsonOutput(shown), "plugins");
+    expect(matches.map((entry) => [entry.target, entry.skills])).toEqual([
+      ["claude", ["skills/review"]],
+      ["codex", ["skills/testing"]],
+    ]);
+
+    const added = await run([
+      "--data",
+      repo,
+      "marketplace",
+      "plugin",
+      "add-skill",
+      "engineering",
+      "review",
+      "--target",
+      "codex",
+      "--json",
+    ]);
+    expect(jsonOutput(added)).toMatchObject({
+      verb: "marketplace-plugin-add-skill",
+      action: "updated",
+      target: "codex",
+      plugin: "engineering",
+      skillsAdded: ["skills/review"],
+      dataRepoHasOrigin: false,
+    });
+    const noOp = await run([
+      "--data",
+      repo,
+      "marketplace",
+      "plugin",
+      "add-skill",
+      "engineering",
+      "review",
+      "--target",
+      "codex",
+      "--json",
+    ]);
+    expect(jsonOutput(noOp)).toMatchObject({
+      verb: "marketplace-plugin-add-skill",
+      action: "unchanged",
+      skillsAdded: [],
+      committed: false,
+    });
+    const removed = await run([
+      "--data",
+      repo,
+      "marketplace",
+      "plugin",
+      "remove-skill",
+      "engineering",
+      "testing",
+      "--target",
+      "codex",
+      "--json",
+    ]);
+    expect(jsonOutput(removed)).toMatchObject({
+      verb: "marketplace-plugin-remove-skill",
+      skillsRemoved: ["skills/testing"],
+    });
+    expect(
+      (
+        await run([
+          "--data",
+          repo,
+          "marketplace",
+          "plugin",
+          "remove-skill",
+          "engineering",
+          "review",
+          "--target",
+          "codex",
+        ])
+      ).exitCode,
+    ).toBe(3);
+  }, CLI_INTEGRATION_TEST_TIMEOUT_MS);
 
   test("validation reports configured target details, projection state, and accounting", async () => {
     const { repo, run } = await fixture();

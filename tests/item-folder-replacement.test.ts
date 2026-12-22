@@ -281,7 +281,9 @@ describe("D9: per-item errors keep their hint and exit code", () => {
         (item) => item.action === "error",
       );
       expect(row?.action).toBe("error");
-      expect(String(row?.hint)).toContain("Remove or relocate the path");
+      expect(JSON.stringify(row?.hint)).toContain(
+        "Remove or relocate the path",
+      );
       expect(row).not.toHaveProperty("exitCode");
 
       const apply = run(["apply", "--json"]);
@@ -289,7 +291,9 @@ describe("D9: per-item errors keep their hint and exit code", () => {
       const applyRow = objectItems(jsonOutput(apply), "items").find(
         (item) => item.action === "error",
       );
-      expect(String(applyRow?.hint)).toContain("Remove or relocate the path");
+      expect(JSON.stringify(applyRow?.hint)).toContain(
+        "Remove or relocate the path",
+      );
       expect(applyRow).not.toHaveProperty("exitCode");
     },
     T,

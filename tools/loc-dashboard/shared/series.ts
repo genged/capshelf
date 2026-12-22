@@ -257,7 +257,7 @@ export function timeTicks(range: Range, maxCount: number): TimeTick[] {
     first.setHours(0, 0, 0, 0);
     if (first.getTime() < range.start) first.setDate(first.getDate() + 1);
     for (
-      let cursor = new Date(first);
+      const cursor = new Date(first);
       cursor.getTime() < range.end;
       cursor.setDate(cursor.getDate() + stepDays)
     ) {
@@ -274,7 +274,7 @@ export function timeTicks(range: Range, maxCount: number): TimeTick[] {
   first.setDate(1);
   if (first.getTime() < range.start) first.setMonth(first.getMonth() + 1);
   for (
-    let cursor = new Date(first);
+    const cursor = new Date(first);
     cursor.getTime() < range.end;
     cursor.setMonth(cursor.getMonth() + step)
   ) {
