@@ -279,43 +279,74 @@ An asynchronous pane needs staged input. The PTY helper can wait for one output
 substring before it sends the next key group. The promote picker cell uses this
 mode to wait for the diff. It then closes the pane and promotes the row.
 
-## Continuous integration
-
-The pull-request lane type-checks, runs the unit and smoke suites, builds
-`dist/capshelf`, and then runs the E2E suite against that exact file. A
-separate lint job in the same workflow runs the Biome linter, the format
-check, and the anti-slop check.
-
 ## Lint
 
-`bun run lint` runs three steps: the Biome linter, the format check, and
-`bun lint --no-script`.
+`bun run lint` runs two steps: the format check, and `bun lint --no-script`.
+Both tools are built into Bun 1.5. The project has no other linter or
+formatter.
 
-The format check is `bun run format --check`. `bun run format` runs `bun fmt`,
-the formatter built into Bun 1.5, on the TypeScript files under `src/`,
-`tests/`, `e2e/`, `scripts/`, and `tools/loc-dashboard/`. These are the files
-that the Biome formatter covered before. The Biome formatter is off in
-`biome.json`, and Biome still runs its recommended lint rules. `bun fmt`
-prints what Prettier prints, so the move changed the layout of 36 files. The
-changes are in long union types, callback arguments, and JSX text.
+### Format
 
-`bun lint` is the
-linter built into Bun 1.5. It reads `.oxlintrc.json`, loads the anti-slop
-plugin in `tools/oxlint/anti-slop/`, and prints findings in the Oxlint format.
+The format check is `bun run format --check`. It writes nothing and exits 1 if
+a file needs formatting. `bun run format` runs `bun fmt` on the TypeScript
+files under `src/`, `tests/`, `e2e/`, `scripts/`, and `tools/loc-dashboard/`.
+`bun fmt` prints what Prettier prints. A `// prettier-ignore` comment keeps the
+layout of the statement after it.
+
+### Rules
+
+`bun lint` reads `.oxlintrc.json`, loads the anti-slop plugin in
+`tools/oxlint/anti-slop/`, and prints findings in the Oxlint format.
 `--no-script` is necessary. Without it, `bun lint` runs the `lint` script of
-`package.json`.
+`package.json`. An error makes the step exit 1. A warning does not.
 
-`bun lint --no-script --doctor` shows which rules run natively and which run
-in JavaScript. The 15 anti-slop rules run in JavaScript.
+The config has four groups of rules:
 
-This step replaced `bun --bun oxlint`. The two were compared on Bun 1.5.0 and
-Oxlint 1.81.0. They reported the same findings for a file with a known
-violation of each anti-slop rule, and for the full tree.
+- The Oxlint `correctness` category for the `typescript`, `unicorn`, `oxc`,
+  `import`, `react`, and `jsx-a11y` plugins.
+- The 15 anti-slop rules. They run in JavaScript. All other rules run
+  natively. `bun lint --no-script --doctor` shows the two counts.
+- Rules that replace the Biome `recommended` set. Each one has the severity
+  that Biome gave it: `error` stays `error`, and `warn` or `info` is `warn`.
+- Type-aware rules. `options.typeAware` in the config turns them on. They use
+  the type checker of `bun check`. The important ones are
+  `typescript/no-floating-promises`, `typescript/no-misused-promises`,
+  `typescript/unbound-method`, and `typescript/no-base-to-string`.
+
+To suppress a finding, use `// eslint-disable-next-line <rule> -- <reason>`.
+
+### Rules that are off on purpose
+
+- `typescript/await-thenable` reports `await expect(...).rejects.toThrow()`,
+  which is correct code in `bun:test`.
+- `typescript/restrict-template-expressions`, `typescript/no-misused-spread`,
+  and `typescript/require-array-sort-compare` report code that is correct
+  here, such as `[...name]` to read the characters of a string.
+- `no-use-before-define` reports a function that is used above its
+  definition. TypeScript reports a variable that is used before its
+  declaration.
+- `prefer-template` reports the multi-line messages that are built with `+`.
+- `react/immutability`, `react/purity`, and `react-hooks/exhaustive-deps` are
+  for React. The UI is Preact.
+- `jsx-a11y/prefer-tag-over-role`, `jsx-a11y/control-has-associated-label`,
+  and `jsx-a11y/no-noninteractive-element-interactions` report UI code that
+  the Biome accessibility rules accepted.
+- `unicorn/prefer-array-flat-map` reports `.filter(...).flatMap(...)`.
+
+### History: Oxlint and Biome
+
+`bun lint` replaced two tools.
+
+It replaced `bun --bun oxlint`. The two were compared on Bun 1.5.0 and Oxlint
+1.81.0. They reported the same findings for a file with a known violation of
+each anti-slop rule, and for the full tree. The `oxlint` package is not a
+devDependency. The `@oxlint/plugins` package stays, because the plugin imports
+`defineRule` and `eslintCompatPlugin` from it.
 
 The step has no special memory requirement. This reverses an earlier
 conclusion. Oxlint 1.81.0 reserves one anonymous mapping of approximately
-6 GiB for each thread when a config has a JS plugin. The default Linux setting is
-`vm.overcommit_memory = 0`. With this setting, the kernel refuses that
+6 GiB for each thread when a config has a JS plugin. The default Linux setting
+is `vm.overcommit_memory = 0`. With this setting, the kernel refuses that
 mapping on a machine with 6 GiB or less of RAM plus swap. Oxlint then stops
 before it lints a file. The upstream report is
 [oxc issue 20331](https://github.com/oxc-project/oxc/issues/20331). The
@@ -323,9 +354,31 @@ workaround was `sudo sysctl vm.overcommit_memory=1`, or more swap. `bun lint`
 does not make that reservation. It passes on a machine with 3.9 GB of RAM, no
 swap, and `vm.overcommit_memory = 0`, where Oxlint stops.
 
-The `oxlint` package is not a devDependency. `bun lint` does not use it. The
-`@oxlint/plugins` package stays because the plugin imports `defineRule` and
-`eslintCompatPlugin` from it.
+It also replaced Biome 2.4.16, which ran its `recommended` lint rules and
+formatted the same TypeScript files. The move to `bun fmt` changed the layout
+of 34 files. The move is not lossless. Biome had 203 active rules. 30 of
+them are for CSS or GraphQL, which Biome did not read here. The bad examples
+from the Biome documentation for the other 173 rules were linted with the
+final config:
+
+- For 151 rules, `bun lint` reports each example. The finding does not always
+  come from the equivalent rule.
+- For 16 rules, it reports some of the examples.
+- For 5 rules, it reports none: `noSvgWithoutTitle`,
+  `useFocusableInteractive`, `noFlatMapIdentity`, `useFlatMap`, and
+  `useGoogleFontDisplay`.
+- `noWith` has no example that is valid in a TypeScript module.
+
+Biome reported nothing on the tree before the move, so no known defect is
+without a rule. No rule was added for a problem that the TypeScript compiler reports, such as
+a redeclared name or unreachable code. `bun check` reports those. `bun lint` has no language server in Bun 1.5.0, so an editor shows
+no lint findings.
+
+## Continuous integration
+
+The pull-request lane type-checks, runs the unit and smoke suites, builds
+`dist/capshelf`, and then runs the E2E suite against that exact file. A
+separate lint job in the same workflow runs the format check and `bun lint`.
 
 A release needs two things for the same commit: a version tag, and a
 successful Test run. Only same-repository `push` and `workflow_dispatch` runs

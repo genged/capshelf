@@ -57,22 +57,18 @@ More info: `docs/architecture.md`, `docs/cli.md`, `docs/testing.md`
 - `bun run build:ui` bundles the web UI client into `src/ui/generated/`.
   `bun install`, `bun run build`, and `bun run test` run it first. A source
   run needs the generated files, because `src/ui/assets.ts` imports them.
-- `bun run lint` runs the Biome linter, then the `bun fmt` format check, then
-  `bun lint --no-script` with the anti-slop plugin in
-  `tools/oxlint/anti-slop/`. `bun run lint:fix` writes safe Biome fixes and
-  then formats. `bun run format` formats only, with `bun fmt`, the formatter
-  built into Bun. `bun run format --check` writes nothing and exits 1 if a
-  file needs formatting. The Biome formatter is off in `biome.json`. Biome
-  is provided in CI by the
-  `biomejs/setup-biome` action; locally install it (`bunx @biomejs/biome`,
-  Homebrew, or as a devDependency once the lockfile is regenerated).
-- `bun run lint:anti-slop` runs only the `bun lint` part. `bun lint` is the
-  linter built into Bun. It reads the Oxlint config, `.oxlintrc.json`, and
-  reports what Oxlint reports. The config also enables the native
-  correctness category and a few import, equality, and assertion rules at
-  error. `--no-script` is necessary, because without it `bun lint` runs the
-  `lint` script. The CI lint job runs Biome, the format check, and this
-  check.
+- `bun run lint` runs the `bun fmt` format check, then `bun lint --no-script`.
+  Both tools are built into Bun. `bun run lint:fix` writes the `bun lint`
+  fixes and then formats. `bun run format` formats only. `bun run format
+  --check` writes nothing and exits 1 if a file needs formatting.
+- `bun lint` reads the Oxlint config, `.oxlintrc.json`. The config enables the
+  native correctness category, the anti-slop plugin in
+  `tools/oxlint/anti-slop/`, the rules that replaced Biome, and type-aware
+  rules such as `typescript/no-floating-promises`. `--no-script` is
+  necessary, because without it `bun lint` runs the `lint` script.
+  `bun run lint:anti-slop` runs only the `bun lint` part. The CI lint job
+  runs the format check and this check. `docs/testing.md` lists the rules
+  that are off on purpose.
 - `bun run test` runs the unit test suite with four worker processes.
 - `make smoke` runs all smoke tests with four worker processes.
 - `make smoke-modes`, `make smoke-skills`, `make smoke-settings`, and

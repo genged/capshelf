@@ -25,20 +25,12 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint and format (Biome, bun fmt, and anti-slop)
+    name: Lint and format (bun fmt and bun lint)
     runs-on: ubuntu-latest
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Set up Biome
-        uses: biomejs/setup-biome@v2
-        with:
-          version: 2.4.16
-
-      - name: Run Biome
-        run: biome ci .
 
       - name: Set up Bun
         uses: ./.github/actions/bun-toolchain
@@ -46,7 +38,7 @@ jobs:
       - name: Check the format
         run: bun run format --check
 
-      - name: Run the anti-slop check
+      - name: Run bun lint with the anti-slop plugin
         run: bun run lint:anti-slop
 
   test:

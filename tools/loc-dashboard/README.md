@@ -108,7 +108,7 @@ attention, as in the product UI.
 ```sh
 bun test ./tools/loc-dashboard
 bun run typecheck
-bunx biome check tools/loc-dashboard
+bun lint --no-script tools/loc-dashboard
 ```
 
 The unit tests cover the rules, the line counter, the series math, the lcov

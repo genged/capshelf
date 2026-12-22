@@ -16,8 +16,8 @@
     "e2e:run": "bun scripts/check-bun-version.ts && ./scripts/e2e.sh --no-build",
     "coverage": "bun test --coverage",
     "typecheck": "bun check && bun check -p src/ui/client/tsconfig.json && bun check -p tools/loc-dashboard/tsconfig.json && bun check -p tools/perf/tsconfig.json",
-    "lint": "biome check . && bun run format --check && bun lint --no-script",
-    "lint:fix": "biome check --write . && bun run format",
+    "lint": "bun run format --check && bun lint --no-script",
+    "lint:fix": "bun lint --no-script --fix && bun run format",
     "lint:anti-slop": "bun lint --no-script",
     "format": "bun fmt --no-script 'src/**/*.ts' 'src/**/*.tsx' 'tests/**/*.ts' 'e2e/**/*.ts' 'scripts/**/*.ts' 'tools/loc-dashboard/**/*.ts' 'tools/loc-dashboard/**/*.tsx'",
     "build": "bun scripts/check-bun-version.ts && bun run build:ui && mkdir -p dist && bun build --compile --minify --bytecode --format=esm --target=bun ./src/cli.ts --outfile=./dist/capshelf",
@@ -37,7 +37,6 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.4.16",
     "@oxlint/plugins": "1.81.0",
     "@types/bun": "latest"
   }
