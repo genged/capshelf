@@ -25,7 +25,10 @@ concurrency:
 
 jobs:
   lint:
-    name: Lint and format
+    # The ruleset for main requires a status check with this exact name.
+    # The job does not run Biome. It runs bun fmt and bun lint. Change the
+    # name only together with the required check in the ruleset.
+    name: Lint and format (Biome and anti-slop)
     runs-on: ubuntu-latest
 
     steps:
