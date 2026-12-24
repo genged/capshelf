@@ -3,7 +3,7 @@ BIN_DIR ?= $(HOME)/.local/bin
 SMOKE_JOBS ?= 4
 SMOKE_TARGETS := smoke-modes smoke-skills smoke-settings smoke-mcp smoke-codex-config smoke-bootstrap smoke-metadata smoke-needs smoke-team-sync smoke-bundles smoke-pi-extensions smoke-subagents smoke-marketplace smoke-pins smoke-remote smoke-plugins smoke-older-binary smoke-ui smoke-validate
 
-.PHONY: install dev build test typecheck lint check check-release-docs check-doc-citations smoke e2e $(SMOKE_TARGETS) clean deps
+.PHONY: install dev build test typecheck lint check check-release-docs check-doc-citations check-tla smoke e2e $(SMOKE_TARGETS) clean deps
 
 deps:
 	bun install
@@ -32,7 +32,7 @@ typecheck: deps
 lint:
 	bun run lint
 
-check: typecheck lint check-release-docs check-doc-citations test smoke e2e
+check: typecheck lint check-release-docs check-doc-citations check-tla test smoke e2e
 
 e2e: deps
 	@bun run e2e
@@ -42,6 +42,9 @@ check-release-docs:
 
 check-doc-citations:
 	@./scripts/check-doc-citations.sh
+
+check-tla:
+	@bun scripts/check-tla.ts
 
 dev:
 	bun run src/cli.ts

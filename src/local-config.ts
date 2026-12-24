@@ -5,6 +5,7 @@ import { z } from "zod";
 import { LOCAL_CONFIG_FILE, LOCAL_LOCK_FILE, METADATA_DIR } from "./identity";
 import { expandTilde } from "./paths";
 import { atomicWriteFile, ensureDir } from "./fs-utils";
+import { rememberDocument, saveMergedDocument } from "./merged-save";
 import type { MutationScope } from "./path-safety";
 
 /**
@@ -58,6 +59,7 @@ export async function loadLocalConfig(
   const path = localConfigPath(project);
   if (!existsSync(path)) return null;
   const raw: ConfigValue = JSON.parse(await readFile(path, "utf-8"));
+  rememberDocument(path, raw);
   // "shelves" is reserved for federation, except the plugin fence. Any other
   // use fails loudly before zod strips it, because a later save would silently
   // delete the federation config or the fence.
@@ -80,12 +82,25 @@ export async function saveLocalConfig(
 ): Promise<void> {
   const path = localConfigPath(project);
   await ensureDir(dirname(path), { root: project });
-  const out = { ...fenceFor(cfg.plugins.length), ...cfg };
-  await atomicWriteFile(path, `${JSON.stringify(out, null, 2)}\n`, {
-    root: project,
+  await saveMergedDocument({
+    project,
+    path,
+    ours: JSON.parse(
+      serializeLocalConfigDocument(JSON.parse(JSON.stringify(cfg))),
+    ),
+    serialize: serializeLocalConfigDocument,
   });
   await ensureGitignored(project, LOCAL_CONFIG_FILE);
   await ensureGitignored(project, LOCAL_LOCK_FILE);
+}
+
+function serializeLocalConfigDocument(document: ConfigValue): string {
+  if (!isConfigObject(document))
+    throw new Error("local config is not an object");
+  const { shelves: _fence, ...rest } = document;
+  const cfg = LocalConfigSchema.parse(rest);
+  const out = { ...fenceFor(cfg.plugins.length), ...cfg };
+  return `${JSON.stringify(out, null, 2)}\n`;
 }
 
 export async function ensureGitignored(
