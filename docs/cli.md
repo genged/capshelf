@@ -353,7 +353,7 @@ registered.
 | `update [<item>...]` | fetch the data repo, install newer content, and keep local edits. An edited item with a newer version asks to merge in a terminal. Otherwise it is held. Needs-only changes do not reinstall unchanged content. `--merge` reconciles one explicit skill, plugin, or Pi extension. `--discard-local` replaces local edits. `--offline` skips the fetch. An edit that equals this machine's proposal branch is replaced without a question when the default branch changed the item. `--local` selects clone-local scope. Supports `--dry-run` | implemented |
 | `share [item]` | adopt a not-yet-shared on-disk item into the data repo and report the new item's runtime target coverage; subagents scan both runtime outputs by default and require `--target` with `--from`; with no item, opens the interactive picker over unmanaged config values and untracked skills, Pi extensions, and subagents (see The picker); pick-based fragment shares print and report the equivalent non-interactive command; `--adopt` takes ownership of a skill installed from a repository URL or by skills.sh, or of a plugin installed from a repository URL. `--yes` gives consent for a plugin that `--to project` commits, and for the push from the capshelf-owned clone. With the owned clone, `share` publishes like `promote`; in pr mode the project tracks the item only after the merge and `add` | implemented |
 | `move <item> --to <scope>` | move an already-tracked data item between local and project scope without changing data-repo content. `--yes` gives consent for a plugin that `--to project` commits | implemented |
-| `promote [item]` | Send the edits of a tracked data item to the data repo. With the capshelf-owned clone, it pushes a proposal branch and opens a pull request, or pushes the default branch in direct mode, after consent (`--yes`). A fragment's edits come from the project's output file; `--pick <path>` adds a project-only value. `--local` selects clone-local copy items. `--stale-ok` permits an intentional overwrite. With no item, the command opens the tracked-item picker. See Publishing changes and The picker. | implemented |
+| `promote [item]` | Send the edits of a tracked data item to the data repo. With the capshelf-owned clone, it pushes a proposal branch and opens a pull request, or pushes the default branch in direct mode, after consent (`--yes`). A fragment's edits come from the project's output file; `--pick <path>` adds a project-only value. `--local` selects clone-local copy items. `--stale-ok` permits an intentional overwrite. `--include-theirs` and `--send-mine` answer the question about another person's change on the proposal branch. See A proposal. With no item, the command opens the tracked-item picker. See Publishing changes and The picker. | implemented |
 | `keep-local <item>` | mark drifted copy-item content as intentional divergence; supports project and clone-local skills/Pi extensions, and rejects fragments; `--unset` is the only thing that clears the marker, and `promote` refuses a marked item | implemented |
 | `revert <item>` | restore one locked version; the lock is never rewritten, so a keep-local marker survives; discarding local state requires consent or `--yes`; supports `--local` | implemented |
 | `lock migrate` | convert this project's lock files to version 5 in one transaction; supports `--dry-run`, `--repin`, `--remove-item`, `--yes`, and `--json` | implemented |
@@ -500,37 +500,50 @@ branch of the clone.
         │
  capshelf promote x  ──►  propose/<kind>-<name> pushed, pull request opened
         │                  the project keeps the edit, the lock stays on main
-        │                  status: "proposed on propose/<kind>-<name>"
+        │                  status: "sent for review"
         │
-        ├── merged    capshelf update x   takes the default branch, also when
-        │                                 the review changed the content,
-        │                                 and deletes the local branch
-        └── rejected  capshelf revert x   restores the pinned version and
-                                          deletes the local branch
+        ├── merged    capshelf update x   takes the default branch and says so
+        │
+        └── rejected  capshelf revert x   restores the pinned version
                       or keep-local x     keeps the edit in this project
                                           (skills, plugins, Pi extensions)
 ```
 
-- The branch starts at the default branch. A second promote of the same item
-  adds a commit to the same branch. When the default branch moved, the new
-  commit has it as a second parent, so the pull request diff stays the
-  proposed change only.
-- A branch with commits that this machine did not push, such as a reviewer's
-  suggestion, stops the promote with exit 3. Review them in the pull request.
-- `update` replaces a local edit without a question when the edit equals this
-  machine's proposal branch and the default branch changed the item. The
-  edit is not lost: it is on the branch.
-- `update` and `add` delete the local proposal branch when the remote branch
-  is gone, when the default branch contains the branch, or when the default
-  branch holds the same item content.
+- One branch per item. Each promote adds a commit on top of it with a plain
+  push. Capshelf never force-pushes a proposal branch, and never deletes
+  one. To cancel a proposal, close its pull request with `gh pr close`.
+- A new commit keeps every change outside the item that the branch or the
+  default branch made. On an open branch, the tree merges the default branch
+  into the branch tip and replaces the item with the project's copy. On a
+  merged branch, the tree is the default branch with the item replaced. A
+  merge conflict outside the item stops the promote with exit 3.
+- Capshelf records which commits this project sent, in refs under
+  `refs/capshelf/proposals/` in the owned clone. Each commit that it pushes
+  also carries a `Capshelf-Project:` trailer. A refused push records
+  nothing.
+- When another person changed the item on the branch, and the project has
+  not taken that version yet, `promote` lists their commits and stops with
+  exit 3. Run it again with one answer:
+  - `--include-theirs`: merge their version into the project's copy, then
+    send. Skills, plugins, and Pi extensions only. A conflict changes
+    nothing and exits 3.
+  - `--send-mine`: send the project's copy. Their commits stay in the branch
+    history, and the commit message names them.
+
+  `--yes` does not answer this question. `share` offers `--send-mine` only.
+- `update` replaces a project edit without a question in two cases: the
+  default branch holds exactly the edit, or the edit is what this project
+  sent and that version was merged. A merge commit proves the merge. For a
+  squash or rebase merge, `gh` must report the merged pull request. Every
+  other edit is held, as any edit is. Then `update <item> --merge` or
+  `--discard-local` decides.
+- `status` shows "sent for review" while the project's copy equals what it
+  sent, and "changed again since you sent it" after a later edit. `status`
+  does not fetch, so it does not say whether the pull request is open.
 - `gh` opens the pull request for a `github.com` upstream. When `gh` is
   missing or fails, the output prints the `pull/new/<branch>` URL. For other
   hosts, open the pull request from the printed branch name. Forks are not
   supported: you need push access to the data repo.
-
-`promote --json` adds a `push` object: `mode`, `branch`, `commit`, and for pr
-mode `pullRequest` with `url` and `state`. The `action` is `proposed` in pr
-mode.
 
 ### share in pr mode
 

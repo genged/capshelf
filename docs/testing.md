@@ -402,6 +402,7 @@ Each check in `tla/models.json` has a role:
 | `old-code` | `violates` | The code before a fix. The model must still find the bug |
 | `open-bug` | `violates` | A bug in the code that is not fixed yet |
 | `limit` | `violates` | A documented limit that the code accepts |
+| `rejected-design` | `violates` | A design without one of its rules. The rule is needed |
 | `candidate-fix` | `holds` | A fix that is not in the code yet |
 
 A check that expects a violation shows that the invariants of the model can
@@ -412,7 +413,7 @@ a model without one.
 Run the models:
 
 ```sh
-bun run check:tla                       # every check, about 25 s
+bun run check:tla                       # every check, about 50 s
 bun scripts/check-tla.ts --changed main # the models that cover files changed since main
 bun scripts/check-tla.ts --model CloneLock
 bun scripts/check-tla.ts --list         # the models and the files they cover
@@ -429,7 +430,7 @@ disagree. Examples are a spec or a config that is not listed, and a covered
 file that does not exist.
 
 Time: each TLC run starts a JVM, which takes about 0.9 s. On a VM with 2
-CPUs, the 16 checks take 24 to 28 s. The runner starts up to 4 TLC runs at
+CPUs, the 21 checks take about 50 s. The runner starts up to 4 TLC runs at
 the same time. Keep each config under 10 s. A larger bound belongs in a
 local run, not in a committed config.
 

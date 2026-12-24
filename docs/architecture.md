@@ -304,19 +304,24 @@ a remote-tracking ref. A change in the main worktree that no command made
 stops every publish.
 
 Publication (`promote`, `share`, `marketplace`) runs the existing commit code
-against a detached worktree at the tip of the default branch. In pr mode the
-commit moves to `propose/<kind>-<name>`: a new branch is the commit itself, and
-a branch that this machine already pushed gets a new commit with the same tree.
-Its parents are the branch tip and, when the default branch moved, the default
-branch, so the pull request diff stays the proposed change only. In direct mode
-the commit is pushed to the default branch, and the main worktree fast-forwards
-to it.
+against a detached worktree at the tip of the default branch. In pr mode a new
+commit goes on top of `propose/<kind>-<name>` with a plain push. Its parents
+are the branch tip and, when the default branch moved, the default branch, so
+the pull request diff stays the proposed change. On an open branch its tree is
+`git merge-tree` of the default branch and the tip, with the item replaced by
+the project's copy, so changes outside the item stay. In direct mode the
+commit is pushed to the default branch, and the main worktree fast-forwards to
+it.
 
 In pr mode the project lock never pins a proposal commit. The project keeps
-the edit as local drift. Later commands compare the project's files with the
-local proposal branch: `status` reports `proposed on`, and `update` replaces a
-proposed edit without a hold when the default branch changed the item. This
-removes the `missing_source_commit` state that a squash merge used to leave.
+the edit as local drift. `src/owned-proposals.ts` records which commits this
+project sent: refs `pending` and `pushed` under
+`refs/capshelf/proposals/<project-id>/<kind>-<name>/`, and a
+`Capshelf-Project:` trailer on each pushed commit. Open and merged come from
+the remote, the default branch, and `gh`, read when a command needs them.
+`update` replaces an edit without a hold only when the default branch holds it,
+or when it is what this project sent and that was merged. The TLA+ model is
+`tla/OwnedProposal.tla`.
 
 Remote URL normalization is intentionally git-specific. Supported forms such as
 `git@github.com:org/repo.git`, `ssh://git@github.com/org/repo`,

@@ -99,6 +99,28 @@ async function remoteBranches(remote: string): Promise<string[]> {
   return out.split("\n").filter(Boolean);
 }
 
+/** Output a person reads in pr mode names no internal terms. */
+function expectPlainWords(output: string): void {
+  for (const term of ["proposed on", "lock", "default branch", "commit "]) {
+    expect(output).not.toContain(term);
+  }
+}
+
+/** A reviewer appends to a file on the proposal branch and pushes. */
+async function reviewerCommit(
+  r: { seed: string },
+  path: string,
+  text: string,
+): Promise<void> {
+  await $`git -C ${r.seed} fetch -q`.quiet();
+  await $`git -C ${r.seed} checkout -q -B ${"propose/skills-hello"} origin/propose/skills-hello`.quiet();
+  await appendFile(join(r.seed, ...path.split("/")), text);
+  await $`git -C ${r.seed} add -A`.quiet();
+  await $`git -C ${r.seed} commit -qm ${"suggestion"}`.quiet();
+  await $`git -C ${r.seed} push -q origin propose/skills-hello`.quiet();
+  await $`git -C ${r.seed} checkout -q main`.quiet();
+}
+
 async function setup(mode: "pr" | "direct") {
   const m = await machine();
   const r = await remoteWithSkill();
@@ -248,12 +270,13 @@ describe("capshelf-owned data repo clone", () => {
       const promoted = m.run(p, ["promote", "hello", "-m", "v2", "--yes"]);
       expect(promoted.exitCode).toBe(0);
       expect(promoted.stdout).toContain(
-        "proposed data/skills/hello on propose/skills-hello",
+        "your change to skills/hello is waiting for review",
       );
+      expectPlainWords(promoted.stdout);
       expect(await lockText(p)).toBe(before);
       expect(await remoteBranches(r.remote)).toContain("propose/skills-hello");
       const status = m.run(p, ["status"]);
-      expect(status.stdout).toContain("proposed on propose/skills-hello");
+      expect(status.stdout).toContain("sent for review");
 
       // A second promote adds a commit to the same branch.
       await appendFile(skillPath(p), "v3\n");
@@ -270,7 +293,7 @@ describe("capshelf-owned data repo clone", () => {
   );
 
   test(
-    "update after a squash merge with a reviewer edit takes main and drops the branch",
+    "a squash merge with a reviewer edit holds without gh, and --discard-local takes main",
     async () => {
       const { m, r, p } = await setup("pr");
       await appendFile(skillPath(p), "v2\n");
@@ -287,7 +310,11 @@ describe("capshelf-owned data repo clone", () => {
       await $`git -C ${r.seed} push -q origin main`.quiet();
       await $`git -C ${r.seed} push -q origin --delete propose/skills-hello`.quiet();
 
-      const updated = m.run(p, ["update", "hello"]);
+      // Without gh nothing proves the squash merge, so update asks.
+      const held = m.run(p, ["update", "hello"]);
+      expect(held.exitCode).toBe(3);
+      expect(await readFile(skillPath(p), "utf-8")).not.toContain("reviewer");
+      const updated = m.run(p, ["update", "hello", "--discard-local", "--yes"]);
       expect(updated.exitCode).toBe(0);
       const text = await readFile(skillPath(p), "utf-8");
       expect(text).toContain("v2\nreviewer\n");
@@ -303,7 +330,7 @@ describe("capshelf-owned data repo clone", () => {
   );
 
   test(
-    "revert after a rejected proposal restores main and drops the branch",
+    "revert after a rejected proposal restores main and deletes no branch",
     async () => {
       const { m, r, p } = await setup("pr");
       await appendFile(skillPath(p), "v2\n");
@@ -316,6 +343,146 @@ describe("capshelf-owned data repo clone", () => {
         .quiet()
         .text();
       expect(branches.trim()).toBe("");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "--send-mine replaces a reviewer's version, and keeps their commit in history",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await reviewerCommit(r, "skills/hello/SKILL.md", "suggestion\n");
+      const suggestion = (
+        await $`git -C ${r.seed} rev-parse HEAD`.quiet().text()
+      ).trim();
+      await appendFile(skillPath(p), "v3\n");
+      const sent = m.run(p, ["promote", "hello", "--send-mine", "--yes"]);
+      expect(sent.exitCode).toBe(0);
+      const branchFile =
+        await $`git -C ${r.remote} show propose/skills-hello:skills/hello/SKILL.md`
+          .quiet()
+          .text();
+      expect(branchFile).not.toContain("suggestion");
+      const kept =
+        await $`git -C ${r.remote} merge-base --is-ancestor ${suggestion} propose/skills-hello`
+          .quiet()
+          .nothrow();
+      expect(kept.exitCode).toBe(0);
+      const message =
+        await $`git -C ${r.remote} log -1 --format=%B propose/skills-hello`
+          .quiet()
+          .text();
+      expect(message).toContain("Replaces the changes of seed");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "--include-theirs stops on a conflict and changes nothing",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await reviewerCommit(r, "skills/hello/SKILL.md", "suggestion\n");
+      await appendFile(skillPath(p), "v3\n");
+      const before = await readFile(skillPath(p), "utf-8");
+      const stopped = m.run(p, [
+        "promote",
+        "hello",
+        "--include-theirs",
+        "--yes",
+      ]);
+      expect(stopped.exitCode).toBe(3);
+      expect(stopped.stderr).toContain("conflict in: SKILL.md");
+      expect(await readFile(skillPath(p), "utf-8")).toBe(before);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  // Bug 1 of the TLA+ model ProposalBranch.tla: revert, then promote,
+  // force-pushed over a reviewer's commit.
+  test(
+    "revert, then promote, never removes a reviewer's commit",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await reviewerCommit(r, "skills/hello/SKILL.md", "suggestion\n");
+      const suggestion = (
+        await $`git -C ${r.seed} rev-parse HEAD`.quiet().text()
+      ).trim();
+      m.run(p, ["update"]);
+      expect(m.run(p, ["revert", "hello", "--yes"]).exitCode).toBe(0);
+      await appendFile(skillPath(p), "v3\n");
+      const asked = m.run(p, ["promote", "hello", "--yes"]);
+      expect(asked.exitCode).toBe(3);
+      expect(asked.stderr).toContain("has another version on its proposal");
+      const kept =
+        await $`git -C ${r.remote} merge-base --is-ancestor ${suggestion} propose/skills-hello`
+          .quiet()
+          .nothrow();
+      expect(kept.exitCode).toBe(0);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  // Bug 4 of the TLA+ model ProposedEdit.tla: update replaced a proposed edit
+  // and deleted the only branch that held it.
+  test(
+    "a closed proposal and a teammate's change: update keeps the edit and asks",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "mine\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await $`git -C ${r.seed} pull -q`.quiet();
+      await appendFile(join(r.seed, "skills", "hello", "SKILL.md"), "team\n");
+      await $`git -C ${r.seed} commit -qam ${"team"}`.quiet();
+      await $`git -C ${r.seed} push -q origin main`.quiet();
+      await $`git -C ${r.seed} push -q origin --delete propose/skills-hello`.quiet();
+      const held = m.run(p, ["update", "hello"]);
+      expect(held.exitCode).toBe(3);
+      expect(await readFile(skillPath(p), "utf-8")).toContain("mine");
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "update takes main with no question when main holds exactly the edit",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "same\n");
+      await $`git -C ${r.seed} pull -q`.quiet();
+      await appendFile(join(r.seed, "skills", "hello", "SKILL.md"), "same\n");
+      await $`git -C ${r.seed} commit -qam ${"same edit"}`.quiet();
+      await $`git -C ${r.seed} push -q origin main`.quiet();
+      const updated = m.run(p, ["update", "hello"]);
+      expect(updated.exitCode).toBe(0);
+      expect(m.run(p, ["status", "--strict"]).exitCode).toBe(0);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "a reviewer's change outside the item stays, with no question",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await reviewerCommit(r, "NOTES.md", "a note\n");
+      await appendFile(skillPath(p), "v3\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      const notes =
+        await $`git -C ${r.remote} show propose/skills-hello:NOTES.md`
+          .quiet()
+          .text();
+      expect(notes).toBe("a note\n");
+      const item =
+        await $`git -C ${r.remote} show propose/skills-hello:skills/hello/SKILL.md`
+          .quiet()
+          .text();
+      expect(item).toContain("v3");
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
@@ -355,25 +522,57 @@ describe("capshelf-owned data repo clone", () => {
   );
 
   test(
-    "promote refuses a proposal branch that has commits from elsewhere",
+    "a reviewer's change on the branch asks, and each answer keeps it",
     async () => {
       const { m, r, p } = await setup("pr");
       await appendFile(skillPath(p), "v2\n");
       expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
       await $`git -C ${r.seed} fetch -q`.quiet();
       await $`git -C ${r.seed} checkout -q -b ${"propose/skills-hello"} origin/propose/skills-hello`.quiet();
-      await appendFile(
-        join(r.seed, "skills", "hello", "SKILL.md"),
-        "suggestion\n",
+      // The reviewer changes the description, a line apart from the edits.
+      const seedFile = join(r.seed, "skills", "hello", "SKILL.md");
+      await writeFile(
+        seedFile,
+        (await readFile(seedFile, "utf-8")).replace(
+          "description: d",
+          "description: suggestion",
+        ),
       );
       await $`git -C ${r.seed} commit -qam ${"suggestion"}`.quiet();
       await $`git -C ${r.seed} push -q origin propose/skills-hello`.quiet();
+      const suggestion = (
+        await $`git -C ${r.seed} rev-parse HEAD`.quiet().text()
+      ).trim();
       await appendFile(skillPath(p), "v3\n");
-      const refused = m.run(p, ["promote", "hello", "--yes"]);
-      expect(refused.exitCode).toBe(3);
-      expect(refused.stderr).toContain(
-        "has commits that this machine did not push",
-      );
+      const asked = m.run(p, ["promote", "hello", "--yes"]);
+      expect(asked.exitCode).toBe(3);
+      expect(asked.stderr).toContain("has another version on its proposal");
+      expect(asked.stderr).toContain("seed: suggestion");
+      expect(asked.stderr).toContain("--include-theirs");
+
+      // --include-theirs merges the suggestion into the copy, then sends.
+      const included = m.run(p, [
+        "promote",
+        "hello",
+        "--include-theirs",
+        "--yes",
+      ]);
+      expect(included.exitCode).toBe(0);
+      const merged = await readFile(skillPath(p), "utf-8");
+      expect(merged).toContain("suggestion");
+      expect(merged).toContain("v3");
+      const branchFile =
+        await $`git -C ${r.remote} show propose/skills-hello:skills/hello/SKILL.md`
+          .quiet()
+          .text();
+      expect(branchFile).toContain("suggestion");
+      expect(branchFile).toContain("v3");
+      // No force push: the suggestion commit stays in the branch history.
+      const kept =
+        await $`git -C ${r.remote} merge-base --is-ancestor ${suggestion} propose/skills-hello`
+          .quiet()
+          .nothrow();
+      expect(kept.exitCode).toBe(0);
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );
@@ -423,7 +622,10 @@ describe("capshelf-owned data repo clone", () => {
         "--yes",
       ]);
       expect(shared.exitCode).toBe(0);
-      expect(shared.stdout).toContain("proposed skills/newone");
+      expect(shared.stdout).toContain(
+        "your new skills/newone is waiting for review",
+      );
+      expectPlainWords(shared.stdout);
       expect(await lockText(p)).toBe(lockBefore);
       expect(await remoteBranches(r.remote)).toContain("propose/skills-newone");
       await $`git -C ${r.seed} fetch -q`.quiet();
@@ -634,7 +836,12 @@ describe("capshelf-owned data repo clone", () => {
         .quiet()
         .text();
       expect(branches.trim()).toBe("");
-      expect(m.run(p, ["status"]).stdout).not.toContain("proposed on");
+      // A refused push puts pending back: no ownership ref is left.
+      const refs = await $`git -C ${clone} for-each-ref ${"refs/capshelf/"}`
+        .quiet()
+        .text();
+      expect(refs.trim()).toBe("");
+      expect(m.run(p, ["status"]).stdout).not.toContain("sent for review");
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );

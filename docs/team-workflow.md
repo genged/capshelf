@@ -20,7 +20,7 @@ capshelf promote security-review -m "add SQLi checklist"
 In a terminal, `promote` shows the change and asks before it pushes. It
 pushes `propose/skills-security-review`, opens a pull request with `gh`, and
 leaves her lock on `main`. Her project keeps the edit, and `status` shows
-`proposed on propose/skills-security-review`.
+"sent for review".
 
 A reviewer merges the pull request. Alice runs:
 

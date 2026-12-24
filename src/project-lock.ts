@@ -19,6 +19,18 @@ import { PRODUCT_NAME } from "./identity";
 const LOCK_WAIT_MS = 60_000;
 const LOCK_POLL_MS = 100;
 
+/**
+ * The first 32 hex digits of the SHA-256 of the project's real path, so a
+ * symlink to the project gives the same id. The project lock and the
+ * proposal refs of the owned clone both use it.
+ */
+export function projectIdFor(project: string): string {
+  return createHash("sha256")
+    .update(realpathSync(project))
+    .digest("hex")
+    .slice(0, 32);
+}
+
 export function projectLockPath(
   project: string,
   env: Record<string, string | undefined> = process.env,
@@ -26,12 +38,7 @@ export function projectLockPath(
   const xdg = env.XDG_DATA_HOME;
   const base =
     xdg && xdg.trim().length > 0 ? xdg : join(homedir(), ".local", "share");
-  // The real path, so a symlink to the project finds the same lock.
-  const hash = createHash("sha256")
-    .update(realpathSync(project))
-    .digest("hex")
-    .slice(0, 32);
-  return join(base, PRODUCT_NAME, "locks", `${hash}.lock`);
+  return join(base, PRODUCT_NAME, "locks", `${projectIdFor(project)}.lock`);
 }
 
 /** Waits for the project lock and returns the function that releases it. */

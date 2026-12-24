@@ -150,6 +150,8 @@ export interface ShareOptions {
   boundRepo?: string;
   adopt?: boolean;
   yes?: boolean;
+  /** pr mode: replace another person's version on the proposal branch. */
+  sendMine?: boolean;
 }
 
 export async function shareOne(

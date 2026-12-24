@@ -34,9 +34,11 @@ import { loadManifest } from "../manifest";
 import type { ItemKind } from "../master";
 import { isOwnedClone } from "../owned-clone";
 import { publishThroughOwnedClone } from "../owned-publish";
+import { printPullRequestLine } from "./promote-owned";
 import type { PublishOutcome } from "../owned-publish";
 import { findProjectRoot, normalizePath } from "../paths";
 import { proposalBranch } from "../proposal";
+import { itemLabel, itemPaths, proposalKey } from "../owned-proposals";
 import type { ShareOptions } from "./share-named";
 
 // `share --adopt` also releases a remote row, so the remotes lock is restored
@@ -159,6 +161,9 @@ export async function shareThroughOwnedClone(input: {
       label: () => `${kind}/${name}`,
       branch: () => proposalBranch(kind, name),
       message: () => opts.message ?? `capshelf: share ${kind}/${name}`,
+      key: () => proposalKey(project, itemLabel(kind, name)),
+      paths: () => itemPaths(kind, name),
+      ...(opts.sendMine === true && { choice: "send-mine" as const }),
     });
     const proposed = outcome.mode === "pr" && outcome.push !== undefined;
     if (proposed) await restoreMetadata(snapshot);
@@ -210,20 +215,12 @@ function printShareOutcome(outcome: PublishOutcome<null>, item: string): void {
     return;
   }
   console.log("");
-  console.log(`✓ proposed ${item} on ${push.branch}`);
-  const pr = push.pullRequest;
-  if (pr?.state === "opened" || pr?.state === "updated") {
-    console.log(`  pull request ${pr.url}`);
-  } else if (pr?.state === "open-manually") {
-    console.log("  open the pull request:");
-    console.log(`    ${pr.url}`);
-  } else {
-    console.log(
-      `  open a pull request from ${push.branch} on the data repo host`,
-    );
-  }
   console.log(
-    "  this project does not track the item until the pull request is merged.",
+    push.unchanged
+      ? `✓ your new ${item} is already waiting for review; nothing new to send`
+      : `✓ your new ${item} is waiting for review`,
   );
-  console.log(`  after the merge: ${PRODUCT_NAME} add ${item}`);
+  printPullRequestLine(push);
+  console.log("  this project starts to track it after the merge. Then run:");
+  console.log(`    ${PRODUCT_NAME} add ${item}`);
 }
