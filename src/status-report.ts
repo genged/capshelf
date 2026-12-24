@@ -1,4 +1,5 @@
-import { fragmentProposalMatches, proposalFor } from "./proposal-state";
+import { sentState } from "./owned-proposals";
+import { proposalBranch } from "./proposal";
 import { fragmentProjectEdits } from "./fragment-project-edits";
 import { describeChange } from "./fragment-attribution";
 import { GitReadMemo } from "./git-read-memo";
@@ -634,15 +635,12 @@ export async function buildStatusReport(
           edit.changes.map(describeChange),
         );
         if (described.length > 0) row.fragmentEdits = described;
-        const proposal = await fragmentProposalMatches({
+        await addSentState(row, {
           project,
           dataRepo,
           manifest: input.manifest,
           lock: row.scope === "local" ? localLock : projectLock,
-          kind: row.kind,
-          name: row.name,
         });
-        if (proposal?.matches === true) row.proposedOn = proposal.branch;
         if (ambiguous.length > 0) {
           row.fragmentAmbiguousEdits = ambiguous.map(describeChange);
         }
@@ -656,15 +654,12 @@ export async function buildStatusReport(
     ) {
       continue;
     }
-    const proposal = await proposalFor({
+    await addSentState(row, {
       project,
       dataRepo,
       manifest: input.manifest,
-      kind: row.kind,
-      name: row.name,
-      scope: row.scope,
+      lock: row.scope === "local" ? localLock : projectLock,
     });
-    if (proposal?.matchesLocal === true) row.proposedOn = proposal.branch;
   }
 
   const invocations = rows.some((row) => row.kind === "skills")
@@ -859,4 +854,26 @@ async function itemFragmentContributionState(
     if (targetState === "drifted") state = "drifted";
   }
   return state;
+}
+
+/** The offline proposal facts of one edited row (src/owned-proposals.ts). */
+async function addSentState(
+  row: StatusRow,
+  input: {
+    project: string;
+    dataRepo: string | null | undefined;
+    manifest: Manifest;
+    lock: Lock;
+  },
+): Promise<void> {
+  if (row.source !== "data") return;
+  const state = await sentState({
+    ...input,
+    kind: row.kind,
+    name: row.name,
+    scope: row.scope,
+  });
+  if (state === null) return;
+  row.proposal = state;
+  if (state === "sent") row.proposedOn = proposalBranch(row.kind, row.name);
 }

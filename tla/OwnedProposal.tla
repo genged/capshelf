@@ -1,8 +1,8 @@
 --------------------------- MODULE OwnedProposal ---------------------------
 (***************************************************************************)
-(* A proposed design for pr-mode proposals ("hybrid", revision 3): one    *)
-(* ownership fact per project and item, one branch per item, plain pushes *)
-(* only. It is not in the code yet. The roles in tla/models.json say so.  *)
+(* The pr-mode proposal flow of src/owned-publish.ts and                  *)
+(* src/owned-proposals.ts: one ownership fact per project and item, one   *)
+(* branch per item, plain pushes only.                                     *)
 (*                                                                         *)
 (* A commit has an item value (tI) and a set of changes outside the item   *)
 (* (tO). A three-way merge of outside changes is a set union, so "undo"    *)

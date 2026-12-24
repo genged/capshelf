@@ -69,13 +69,16 @@ also writes these places outside the project:
   - `init` makes the first commit and pushes it when the upstream is empty.
     If you refuse, `init` deletes the clone that it made in that run.
   - `share`, `promote`, and the `marketplace` catalog commands fetch and
-    fast-forward it, then push from it. In pr mode they keep a `propose/*`
-    branch in it. In direct mode they fast-forward it again after the push.
+    fast-forward it, then push from it. In pr mode they write two refs per
+    project and item: `refs/capshelf/proposals/<project-id>/<kind>-<name>/pending`
+    before a push, and `.../pushed` after it. A refused push puts `pending`
+    back. No command deletes these refs. In direct mode they fast-forward the
+    clone again after the push.
   - `promote` of a fragment moves an edit of the fragment source in the clone
     into the proposal. Then it restores that file in the clone.
-  - `add`, `update`, and `revert` delete the local branch of a finished
-    proposal. They record its last remote commit in a
-    `capshelf.<branch>.retired` Git config key.
+  - Earlier versions kept a local `propose/*` branch and a
+    `capshelf.<branch>.retired` Git config key. This version does not read,
+    write, or delete them.
   - The commands that fetch or push through capshelf hold the lock file
     `.git/capshelf.lock` while they work. `data sync` does not. A command
     that removes the lock of a stopped process first makes

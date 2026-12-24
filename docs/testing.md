@@ -413,7 +413,7 @@ a model without one.
 Run the models:
 
 ```sh
-bun run check:tla                       # every check, about 35 s
+bun run check:tla                       # every check, about 50 s
 bun scripts/check-tla.ts --changed main # the models that cover files changed since main
 bun scripts/check-tla.ts --model CloneLock
 bun scripts/check-tla.ts --list         # the models and the files they cover
@@ -430,7 +430,7 @@ disagree. Examples are a spec or a config that is not listed, and a covered
 file that does not exist.
 
 Time: each TLC run starts a JVM, which takes about 0.9 s. On a VM with 2
-CPUs, the 23 checks take about 35 s. The runner starts up to 4 TLC runs at
+CPUs, the 21 checks take about 50 s. The runner starts up to 4 TLC runs at
 the same time. Keep each config under 10 s. A larger bound belongs in a
 local run, not in a committed config.
 

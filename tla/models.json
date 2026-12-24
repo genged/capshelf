@@ -59,54 +59,55 @@
     {
       "spec": "ProposalBranch",
       "covers": [
-        "src/proposal.ts",
-        "src/proposal-state.ts",
+        "src/owned-proposals.ts",
         "src/owned-publish.ts",
-        "src/commands/revert.ts",
+        "src/proposal.ts",
         "src/commands/update.ts",
-        "src/commands/add.ts"
+        "src/commands/add.ts",
+        "src/commands/revert.ts"
       ],
       "checks": [
         {
           "config": "ProposalBranch.code-revert.cfg",
-          "role": "open-bug",
+          "role": "old-code",
           "expect": "violates",
           "invariant": "NoLostReviewerCommit",
-          "bug": "revert, then promote, force-pushes over a reviewer commit"
+          "bug": "revert, then promote, force-pushes over a reviewer commit (fixed by the ownership refs and the plain-push rule)"
         },
         {
           "config": "ProposalBranch.code-race.cfg",
-          "role": "open-bug",
+          "role": "old-code",
           "expect": "violates",
           "invariant": "RefusalIsTrue",
-          "bug": "retire runs without the clone lock and deletes a branch that promote just recorded"
+          "bug": "retire runs without the clone lock and deletes a branch that promote just recorded (fixed by the ownership refs and the plain-push rule)"
         },
         {
           "config": "ProposalBranch.code-crash.cfg",
-          "role": "open-bug",
+          "role": "old-code",
           "expect": "violates",
           "invariant": "RefusalIsTrue",
-          "bug": "a push without its record makes the next promote refuse its own commit"
-        },
-        {
-          "config": "ProposalBranch.all-fixes.cfg",
-          "role": "candidate-fix",
-          "expect": "holds"
+          "bug": "a push without its record makes the next promote refuse its own commit (fixed by the ownership refs and the plain-push rule)"
         }
       ]
     },
     {
       "spec": "ProposedEdit",
-      "covers": ["src/commands/update.ts", "src/proposal-state.ts", "src/commands/promote-owned.ts"],
+      "covers": [
+        "src/owned-proposals.ts",
+        "src/owned-publish.ts",
+        "src/proposal.ts",
+        "src/commands/update.ts",
+        "src/commands/add.ts",
+        "src/commands/revert.ts"
+      ],
       "checks": [
         {
           "config": "ProposedEdit.code.cfg",
-          "role": "open-bug",
+          "role": "old-code",
           "expect": "violates",
           "invariant": "NoSilentLoss",
-          "bug": "update replaces a proposed edit, then deletes the only branch that holds it"
-        },
-        { "config": "ProposedEdit.safe-replace.cfg", "role": "candidate-fix", "expect": "holds" }
+          "bug": "update replaces a proposed edit, then deletes the only branch that holds it (fixed by the ownership refs and the plain-push rule)"
+        }
       ]
     },
     {
@@ -126,15 +127,17 @@
     {
       "spec": "OwnedProposal",
       "covers": [
-        "src/proposal.ts",
-        "src/proposal-state.ts",
+        "src/owned-proposals.ts",
         "src/owned-publish.ts",
+        "src/proposal.ts",
         "src/commands/update.ts",
         "src/commands/add.ts",
-        "src/commands/revert.ts"
+        "src/commands/revert.ts",
+        "src/commands/promote-owned.ts",
+        "src/status-report.ts"
       ],
       "checks": [
-        { "config": "OwnedProposal.design.cfg", "role": "candidate-fix", "expect": "holds" },
+        { "config": "OwnedProposal.design.cfg", "role": "code", "expect": "holds" },
         {
           "config": "OwnedProposal.tree-from-main.cfg",
           "role": "rejected-design",

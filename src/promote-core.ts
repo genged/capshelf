@@ -52,6 +52,8 @@ export interface PushOutcome {
   branch: string;
   commit: string;
   pullRequest?: { url: string | null; state: string };
+  /** pr mode: the branch already held this content, so nothing was pushed. */
+  unchanged?: boolean;
 }
 
 export interface AdoptOptions {

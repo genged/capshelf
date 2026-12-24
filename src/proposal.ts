@@ -1,22 +1,16 @@
 /**
  * Proposal branches in the capshelf-owned clone. A promote commits in a
  * separate worktree that starts at the tip of the default branch, so the main
- * worktree never changes. In pr mode the commit moves to
- * `propose/<kind>-<name>` and is pushed there; in direct mode it is pushed to
- * the default branch.
+ * worktree never changes. In pr mode the commit goes on top of
+ * `propose/<kind>-<name>` with a plain push (src/owned-publish.ts); in direct
+ * mode it is pushed to the default branch.
  */
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { CliError, PreconditionError } from "./errors";
+import { CliError } from "./errors";
 import { runGh } from "./data-create";
-import {
-  currentBranch,
-  isAncestor,
-  sourceRead,
-  sourceReadText,
-  sourceWrite,
-} from "./git";
+import { currentBranch, sourceRead, sourceWrite } from "./git";
 import type { ItemKind } from "./master";
 import { PRODUCT_NAME } from "./identity";
 
@@ -99,129 +93,18 @@ export async function withDetachedWorktree<T>(
   }
 }
 
-function retiredKey(branch: string): string {
-  return `capshelf.${branch}.retired`;
-}
-
-async function refTip(repo: string, ref: string): Promise<string | null> {
-  return (await refExists(repo, ref))
-    ? (await sourceReadText(repo, ["rev-parse", ref])).trim()
-    : null;
-}
-
-export interface BranchCommit {
-  /** The commit to push to the proposal branch. */
-  commit: string;
-  /** The remote tip that a force push replaces, or null for a normal push. */
-  lease: string | null;
-}
-
 /**
- * The commit for the proposal branch, with the tree of `commit`: the
- * project's whole current content on top of the default branch. Nothing moves
- * until the push succeeds (`recordPushedBranch`).
- *
- * - No remote branch: the branch is `commit` itself.
- * - A remote branch that this machine pushed last: a new commit on top of it.
- *   When the default branch moved, it is a second parent, so the pull request
- *   diff stays the proposed change only.
- * - A remote branch of a finished proposal (merged, or retired by `update` or
- *   `revert`): a fresh start, pushed with a lease on the old tip.
- * - Any other remote branch, for example with a reviewer's suggestion:
- *   refused, because the project copy would overwrite it.
+ * A plain push: the remote takes it only as a fast-forward. Capshelf never
+ * force-pushes a proposal branch.
  */
-export async function commitForBranch(input: {
-  clone: string;
-  base: string;
-  commit: string;
-  branch: string;
-  message: string;
-}): Promise<BranchCommit> {
-  const { clone, base, commit, branch } = input;
-  const remote = await refTip(clone, `refs/remotes/origin/${branch}`);
-  const local = await refTip(clone, `refs/heads/${branch}`);
-  if (remote === null) return { commit, lease: null };
-  if (local === remote) {
-    const tree = (
-      await sourceReadText(clone, ["rev-parse", `${commit}^{tree}`])
-    ).trim();
-    const parents = ["-p", remote];
-    if (!(await isAncestor(clone, base, remote))) parents.push("-p", base);
-    const made = await sourceWrite(
-      clone,
-      ["commit-tree", tree, ...parents, "-m", input.message],
-      { env: NO_PROMPT_ENV },
-    );
-    if (made.exitCode !== 0) throw new CliError(made.stderr);
-    return { commit: made.stdout.toString().trim(), lease: null };
-  }
-  const retired = (
-    await sourceRead(clone, ["config", "--get", retiredKey(branch)])
-  ).stdout
-    .toString()
-    .trim();
-  if (
-    local === null &&
-    (retired === remote || (await isAncestor(clone, remote, base)))
-  ) {
-    return { commit, lease: remote };
-  }
-  throw new PreconditionError(
-    `${branch} on the remote has commits that this machine did not push`,
-    {
-      hint: `review them in the pull request. To start the proposal again, delete the branch: git -C ${clone} push origin --delete ${branch}`,
-    },
-  );
-}
-
-/** After a successful push: the local branch records what the remote has. */
-export async function recordPushedBranch(
-  clone: string,
-  branch: string,
-  commit: string,
-): Promise<void> {
-  const update = await sourceWrite(clone, [
-    "update-ref",
-    `refs/heads/${branch}`,
-    commit,
-  ]);
-  if (update.exitCode !== 0) throw new CliError(update.stderr);
-  await sourceWrite(clone, ["config", "--unset", retiredKey(branch)]);
-}
-
-/**
- * Deletes the local proposal branch of a finished proposal. The remote tip is
- * recorded, so a later promote may start the branch again over it.
- */
-export async function retireProposalBranch(
-  clone: string,
-  branch: string,
-): Promise<void> {
-  if ((await refTip(clone, `refs/heads/${branch}`)) === null) return;
-  const remote = await refTip(clone, `refs/remotes/origin/${branch}`);
-  if (remote !== null) {
-    await sourceWrite(clone, ["config", retiredKey(branch), remote]);
-  }
-  await sourceWrite(clone, ["branch", "--quiet", "-D", branch]);
-}
-
 export async function pushRef(
   clone: string,
   source: string,
   target: string,
-  lease: string | null = null,
 ): Promise<{ ok: boolean; stderr: string }> {
   const run = await sourceWrite(
     clone,
-    [
-      "push",
-      "--quiet",
-      ...(lease === null
-        ? []
-        : [`--force-with-lease=refs/heads/${target}:${lease}`]),
-      "origin",
-      `${source}:refs/heads/${target}`,
-    ],
+    ["push", "--quiet", "origin", `${source}:refs/heads/${target}`],
     { env: NO_PROMPT_ENV },
   );
   return { ok: run.exitCode === 0, stderr: run.stderr };

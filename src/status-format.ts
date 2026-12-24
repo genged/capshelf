@@ -124,14 +124,20 @@ function projectEditLabel(r: StatusRow): string | null {
     ...edits,
     ...ambiguous.map((edit) => `${edit} (several fragments)`),
   ];
-  if (r.proposedOn) {
-    return `changed in the project: ${parts.join(", ")} · proposed on ${r.proposedOn}`;
-  }
+  const sent = proposalPhrase(r);
+  if (sent) return `changed in the project: ${parts.join(", ")} · ${sent}`;
   return `changed in the project: ${parts.join(", ")} — promote to share, apply to drop`;
 }
 
+function proposalPhrase(r: StatusRow): string | null {
+  if (r.proposal === "sent") return "sent for review";
+  if (r.proposal === "changed-since") return "changed again since you sent it";
+  return null;
+}
+
 function driftDescription(r: StatusRow): string {
-  const proposed = r.proposedOn ? ` · proposed on ${r.proposedOn}` : "";
+  const phrase = proposalPhrase(r);
+  const proposed = phrase ? ` · ${phrase}` : "";
   const differences = r.installDifferences ?? [];
   if (differences.length === 0) {
     return `drifted (current ${shortIdentity(r.currentSha ?? "missing")})${proposed}`;
