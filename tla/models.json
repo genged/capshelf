@@ -122,6 +122,56 @@
         },
         { "config": "SharedClone.lock-rename.cfg", "role": "candidate-fix", "expect": "holds" }
       ]
+    },
+    {
+      "spec": "OwnedProposal",
+      "covers": [
+        "src/proposal.ts",
+        "src/proposal-state.ts",
+        "src/owned-publish.ts",
+        "src/commands/update.ts",
+        "src/commands/add.ts",
+        "src/commands/revert.ts"
+      ],
+      "checks": [
+        { "config": "OwnedProposal.design.cfg", "role": "candidate-fix", "expect": "holds" },
+        {
+          "config": "OwnedProposal.tree-from-main.cfg",
+          "role": "rejected-design",
+          "expect": "violates",
+          "invariant": "NoOutsideUndo"
+        },
+        {
+          "config": "OwnedProposal.merge-always.cfg",
+          "role": "rejected-design",
+          "expect": "violates",
+          "invariant": "NoMainUndo"
+        },
+        {
+          "config": "OwnedProposal.no-question.cfg",
+          "role": "rejected-design",
+          "expect": "violates",
+          "invariant": "NoSilentItemExclusion"
+        },
+        {
+          "config": "OwnedProposal.no-refs.cfg",
+          "role": "rejected-design",
+          "expect": "violates",
+          "invariant": "NoOwnQuestion"
+        },
+        {
+          "config": "OwnedProposal.naive-update.cfg",
+          "role": "rejected-design",
+          "expect": "violates",
+          "invariant": "UpdateNoLoss"
+        },
+        {
+          "config": "OwnedProposal.keep-pending.cfg",
+          "role": "rejected-design",
+          "expect": "violates",
+          "invariant": "NoSilentItemExclusion"
+        }
+      ]
     }
   ]
 }
