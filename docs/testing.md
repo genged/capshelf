@@ -421,9 +421,12 @@ bun scripts/check-tla.ts --list         # the models and the files they cover
 TLC needs Java 11 or later. The runner downloads the TLC jar that
 `tla/models.json` pins, checks its SHA-256, and keeps it in
 `~/.cache/capshelf-dev/`. `CAPSHELF_TLA2TOOLS_JAR` names a jar to use
-instead, which must have the same SHA-256. TLC writes its state files to a
-temporary folder, which the runner removes. The runner exits 1 when a
-result differs from its claim and prints the TLC trace. It exits 2 when Java
+instead, which must have the same SHA-256. The pin names TLC 1.7.4, because
+the jar of that release does not change. The TLC project replaced the jar of
+its 1.8.0 release more than once, and each new jar failed the SHA-256 check.
+TLC writes its state files to a temporary folder, which the runner removes.
+The runner exits 1 when a result differs from its claim and prints the TLC
+trace. It exits 2 when Java
 or the jar is missing. It also exits 2 when `tla/models.json` and the files
 disagree. Examples are a spec or a config that is not listed, and a covered
 file that does not exist.
