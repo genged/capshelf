@@ -300,6 +300,7 @@ async function runCheck(
         "-workers",
         "1",
         "-deadlock",
+        "-noGenerateSpecTE",
         "-metadir",
         metadir,
         "-config",
