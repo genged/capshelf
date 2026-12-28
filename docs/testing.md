@@ -479,17 +479,19 @@ the job does these steps:
 2. It uploads the jar to a new release of this repository.
 3. It opens a pull request that changes only the pin, and closes an older
    upgrade pull request.
+4. It starts the Test workflow on the branch of the pull request.
 
-Merge the pull request to upgrade TLC. The TLA+ models job of the pull
-request runs every check on the new jar. Close the pull request to keep the
+Merge the pull request to upgrade TLC. The TLA+ models job of that Test run
+runs every check on the new jar, and its result shows on the pull request. Close the pull request to keep the
 current TLC. The job then deletes the copy, and it opens a pull request again
 only for a newer build. The copies of merged pull requests stay, because old
 commits pin them.
 
-A pull request that the default workflow token opens starts no workflow. So
-the TLA+ models job does not run on the upgrade pull request by itself. Run
-it by hand, or add a token with contents and pull request write access as the
-repository secret `TLC_UPGRADE_TOKEN`.
+The job needs no secret. A pull request that the workflow token opens
+starts no workflow, but a `workflow_dispatch` that the token sends does. So
+step 4 starts the Test workflow, and the job needs the `actions: write`
+permission. GitHub also makes a `pull_request` run that waits for approval.
+You can leave it, because the dispatched run checks the same commit.
 
 `bun scripts/tlc-upgrade.ts --dry-run` does the checks of step 1 and changes
 nothing. `--local` does steps 1 and 2 and writes the pin to

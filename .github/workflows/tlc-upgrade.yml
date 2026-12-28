@@ -9,7 +9,9 @@ on:
     - cron: "41 4 * * 1"
   workflow_dispatch:
 
+# actions: write lets the job start the Test workflow on the pull request.
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -23,19 +25,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # A pull request that the default token opens starts no workflow. With
-      # the TLC_UPGRADE_TOKEN secret, the TLA+ models job runs on it by itself.
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.TLC_UPGRADE_TOKEN || github.token }}
 
       - name: Set up Bun
         uses: ./.github/actions/bun-toolchain
 
       - name: Look for a new build
         env:
-          GH_TOKEN: ${{ secrets.TLC_UPGRADE_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
