@@ -43,6 +43,8 @@ const CheckSchema = z.discriminatedUnion("expect", [
 const ManifestSchema = z.object({
   tlc: z.object({
     version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    commit: z.string().regex(/^[0-9a-f]{40}$/),
+    url: z.string().url().startsWith("https://"),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
   }),
   models: z.array(
@@ -187,12 +189,18 @@ function sha256(bytes: Uint8Array): string {
 async function tlcJar(tlc: Manifest["tlc"]): Promise<string> {
   const given = process.env[JAR_ENV];
   const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  // Each TLC build has the same version, so the name holds the digest.
   const path =
-    given || join(cache, "capshelf-dev", `tla2tools-${tlc.version}.jar`);
+    given ||
+    join(
+      cache,
+      "capshelf-dev",
+      `tla2tools-${tlc.version}-${tlc.sha256.slice(0, 12)}.jar`,
+    );
   if (!existsSync(path)) {
     if (given)
       throw new SetupError(`${JAR_ENV} names ${given}, which does not exist`);
-    const url = `https://github.com/tlaplus/tlaplus/releases/download/v${tlc.version}/tla2tools.jar`;
+    const { url } = tlc;
     console.error(`check-tla: downloading TLC ${tlc.version} from ${url}`);
     const response = await fetch(url);
     if (!response.ok) {

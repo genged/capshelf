@@ -421,13 +421,10 @@ bun scripts/check-tla.ts --list         # the models and the files they cover
 TLC needs Java 11 or later. The runner downloads the TLC jar that
 `tla/models.json` pins, checks its SHA-256, and keeps it in
 `~/.cache/capshelf-dev/`. `CAPSHELF_TLA2TOOLS_JAR` names a jar to use
-instead, which must have the same SHA-256. The pin names the TLC 1.8.0
-release. If the jar at that URL changes, the SHA-256 check fails and the run
-stops. Examine the new jar before you change the pin.
-TLC writes its state files to a temporary folder, which the runner removes.
-The runner exits 1 when a result differs from its claim and prints the TLC
-trace. It exits 2 when Java
-or the jar is missing. It also exits 2 when `tla/models.json` and the files
+instead, which must have the same SHA-256. TLC writes its state files to a
+temporary folder, which the runner removes. The runner exits 1 when a result
+differs from its claim and prints the TLC trace. It exits 2 when Java or the
+jar is missing, or when the jar does not have the pinned SHA-256. It also exits 2 when `tla/models.json` and the files
 disagree. Examples are a spec or a config that is not listed, and a covered
 file that does not exist.
 
@@ -456,13 +453,56 @@ To add a model:
 5. Reproduce each bug with the real code in a test that fails before the
    fix.
 
+### The TLC pin
+
+The pin names a TLC 1.8.0 build. TLC rebuilds the jar of its 1.8.0 release
+on each commit to its master branch. The new jar replaces the old one at the
+same URL. So the pin does not name the TLC release. It names a copy of
+one build on a release of this repository, with the tag
+`tlc-<version>-<commit>`. Each copy is a pre-release, so it never becomes the
+latest capshelf release. The pin has four fields:
+
+| Field | Value |
+|---|---|
+| `version` | The TLC release, for example `1.8.0` |
+| `commit` | The TLC commit that the jar was built from |
+| `url` | The copy on the release of this repository |
+| `sha256` | The SHA-256 of the jar |
+
+The workflow `.github/workflows/tlc-upgrade.yml` runs
+`scripts/tlc-upgrade.ts` each Monday, and on demand. When TLC has a new build,
+the job does these steps:
+
+1. It checks that the jar has the digest that GitHub records for the TLC
+   release file. It also checks that the jar was built from a commit on TLC
+   master. If a check fails, the job fails and changes nothing.
+2. It uploads the jar to a new release of this repository.
+3. It opens a pull request that changes only the pin, and closes an older
+   upgrade pull request.
+
+Merge the pull request to upgrade TLC. The TLA+ models job of the pull
+request runs every check on the new jar. Close the pull request to keep the
+current TLC. The job then deletes the copy, and it opens a pull request again
+only for a newer build. The copies of merged pull requests stay, because old
+commits pin them.
+
+A pull request that the default workflow token opens starts no workflow. So
+the TLA+ models job does not run on the upgrade pull request by itself. Run
+it by hand, or add a token with contents and pull request write access as the
+repository secret `TLC_UPGRADE_TOKEN`.
+
+`bun scripts/tlc-upgrade.ts --dry-run` does the checks of step 1 and changes
+nothing. `--local` does steps 1 and 2 and writes the pin to
+`tla/models.json`. It needs a token that can upload release files.
+
 ## Continuous integration
 
 The pull-request lane type-checks, runs the unit and smoke suites, builds
 `dist/capshelf`, and then runs the E2E suite against that exact file. A
 separate lint job in the same workflow runs the format check and `bun lint`.
 A models job runs `bun run check:tla` with Java 21. It caches the TLC jar by
-the hash of `tla/models.json`.
+the hash of `tla/models.json`. A weekly workflow looks for a new TLC build.
+See "The TLC pin".
 
 A release needs two things for the same commit: a version tag, and a
 successful Test run. Only same-repository `push` and `workflow_dispatch` runs
@@ -490,7 +530,9 @@ An eligible release repeats the source tests, builds each candidate archive,
 and validates it on a matching native runner before publication: checksum,
 `capshelf --version`, and the E2E suite against the extracted file. Build and
 validation check out the pinned SHA, and publication re-checks that the tag
-still points at it. Only the publish job can write releases.
+still points at it. Only the publish job can write capshelf releases. The
+TLC upgrade job writes `tlc-*` pre-releases, whose tags the Release workflow
+ignores.
 
 GitHub only delivers the completion event for a workflow on the default
 branch, so a change to this coordination must reach `main` before anything
