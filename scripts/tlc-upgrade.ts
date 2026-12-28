@@ -321,7 +321,7 @@ async function openPull(
     `- Copy: ${pin.url}`,
     `- SHA-256: \`${old.sha256}\` → \`${pin.sha256}\``,
     "",
-    "The job checked that the jar has the digest that GitHub records for the TLC release file, and that its commit is on TLC master. The job started the Test workflow on this branch. Its TLA+ models job runs every check on the new jar.",
+    "The job checked that the jar has the digest that GitHub records for the TLC release file, and that its commit is on TLC master. To run every check on the new jar, select Approve workflows to run in the merge box. GitHub holds the checks of a pull request that a workflow opens until a person approves them.",
     "",
     "Merge to upgrade. Close to keep the current TLC: the job then deletes the copy, and opens a pull request again only for a newer build.",
   ].join("\n");
@@ -343,20 +343,6 @@ async function openPull(
     ])
   ).trim();
   console.log(`tlc-upgrade: opened ${url}`);
-  // A pull request that the workflow token opens starts no workflow, but a
-  // workflow_dispatch does. The Test run checks the head commit of the pull
-  // request, so its results show on the pull request.
-  await run([
-    "gh",
-    "workflow",
-    "run",
-    "test.yml",
-    "--repo",
-    repository,
-    "--ref",
-    branch,
-  ]);
-  console.log(`tlc-upgrade: started the Test workflow on ${branch}`);
   for (const pull of pulls) {
     if (pull.state !== "OPEN") continue;
     await run([

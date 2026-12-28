@@ -9,9 +9,7 @@ on:
     - cron: "41 4 * * 1"
   workflow_dispatch:
 
-# actions: write lets the job start the Test workflow on the pull request.
 permissions:
-  actions: write
   contents: write
   pull-requests: write
 
