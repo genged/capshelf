@@ -42,6 +42,92 @@ describe("actionsForRow", () => {
     ]);
   });
 
+  test("a merged change offers only update", () => {
+    for (const state of ["drifted_local", "drifted_and_update"] as const) {
+      const actions = actionsForRow(row({ state, proposal: "merged" }));
+      expect(commands(actions)).toEqual([
+        "capshelf update skills/security-review",
+      ]);
+      expect(actions[0]?.purpose).toBe(
+        "Take the merged version. It holds your change.",
+      );
+    }
+  });
+
+  test("a change sent for review offers no promote, and checks the review first", () => {
+    const actions = actionsForRow(
+      row({ state: "drifted_local", proposal: "sent" }),
+    );
+    expect(commands(actions)).toEqual([
+      "capshelf status skills/security-review --check-upstream",
+      "capshelf keep-local skills/security-review",
+      "capshelf revert skills/security-review",
+    ]);
+    expect(actions[2]?.purpose).toBe(
+      "If the pull request is declined, discard the edit and restore the pin.",
+    );
+
+    const withUpdate = commands(
+      actionsForRow(row({ state: "drifted_and_update", proposal: "sent" })),
+    );
+    expect(withUpdate[0]).toBe(
+      "capshelf status skills/security-review --check-upstream",
+    );
+    expect(withUpdate.some((command) => command.includes("promote"))).toBe(
+      false,
+    );
+  });
+
+  test("a closed pull request says so in the choices", () => {
+    const actions = actionsForRow(
+      row({
+        state: "drifted_local",
+        proposal: "sent",
+        review: {
+          pullRequest: {
+            number: 42,
+            state: "closed",
+            url: "https://github.com/o/r/pull/42",
+          },
+          merged: false,
+          otherVersion: false,
+        },
+      }),
+    );
+    expect(actions.map((action) => action.purpose)).toContain(
+      "The pull request was closed without a merge. Discard the edit and restore the pin.",
+    );
+  });
+
+  test("a change made after the send is added to the pull request", () => {
+    const actions = actionsForRow(
+      row({ state: "drifted_local", proposal: "changed-since" }),
+    );
+    expect(actions[0]).toEqual({
+      command: "capshelf promote skills/security-review",
+      purpose: "Add the later edit to the pull request.",
+    });
+  });
+
+  test("fragment values that were sent are not offered for promote again", () => {
+    const fragment = (proposal: "sent" | "changed-since") =>
+      commands(
+        actionsForRow(
+          row({
+            state: "output_drift",
+            kind: "settings",
+            name: "base",
+            fragmentEdits: ["permissions.allow"],
+            proposal,
+          }),
+        ),
+      );
+    expect(fragment("sent")).not.toContain("capshelf promote settings/base");
+    expect(fragment("changed-since")).toContain(
+      "capshelf promote settings/base",
+    );
+  });
+
   test("a drifted system item can only be reverted", () => {
     expect(
       commands(

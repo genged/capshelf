@@ -553,6 +553,12 @@ branch of the clone.
   version". `--json` gives each such row a `review` object:
   `merged`, `otherVersion`, and `pullRequest` with `number`, `state`, and
   `url`.
+- `capshelf ui` offers commands for a sent change by its review state. For
+  a merged change, it offers only `update`. For a change that waits for
+  review, it offers `status <item> --check-upstream`, then `keep-local` and
+  `revert` for a declined review, and never `promote`. For a change made
+  after the send, `promote` adds it to the same pull request. The dashboard
+  does not fetch, so it knows only what the clone knows.
 - `gh` opens the pull request for a `github.com` upstream. When `gh` is
   missing or fails, the output prints the `pull/new/<branch>` URL. For other
   hosts, open the pull request from the printed branch name. Forks are not
