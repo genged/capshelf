@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { proposalFor, removeFinishedProposal } from "../proposal-state";
+import { takeMainReason } from "../owned-proposals";
 import { isOwnedClone, syncOwnedClone } from "../owned-clone";
 import { syncWarning } from "../data-sync";
 import { globalOpts } from "../global-options";
@@ -862,18 +862,18 @@ export async function installDataItem(
       // point cannot be deleted, so treat it as empty.
       adoptMatchingInstall =
         (await matchesPinnedInstall(ctx, item, conflict, pin)) ||
-        // A share in pr mode left the files untracked; after the merge they
-        // are this machine's proposal, which review may have changed.
-        (
-          await proposalFor({
-            project: ctx.project,
-            dataRepo: ctx.dataRepo,
-            manifest: ctx.manifest,
-            kind: item.kind,
-            name: item.name,
-            scope: ctx.local ? "local" : "project",
-          })
-        )?.matchesLocal === true ||
+        // A share in pr mode left the files untracked. They are adopted when
+        // they are what this project sent and that was merged, also when
+        // review changed it (rule R).
+        (await takeMainReason({
+          project: ctx.project,
+          dataRepo: ctx.dataRepo,
+          manifest: ctx.manifest,
+          kind: item.kind,
+          name: item.name,
+          scope: ctx.local ? "local" : "project",
+          selectedCommit: pin.sourceCommit,
+        })) !== null ||
         (conflict ===
           installedPath(
             ctx.project,
@@ -971,13 +971,6 @@ export async function installDataItem(
     await saveManifest(project, manifest);
     await saveLock(project, writableLock);
   }
-  await removeFinishedProposal({
-    dataRepo: ctx.dataRepo,
-    manifest: ctx.manifest,
-    kind: item.kind,
-    name: item.name,
-  });
-
   return {
     sha: pin.sourcePinDigest,
     sourceCommit: pin.sourceCommit,

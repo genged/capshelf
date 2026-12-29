@@ -1,9 +1,7 @@
 import type { Command } from "commander";
-import {
-  outputEditsProposed,
-  proposalFor,
-  removeFinishedProposal,
-} from "../proposal-state";
+import { outputEditsTakeMain, takeMainReason } from "../owned-proposals";
+import type { TakeMainReason } from "../owned-proposals";
+import type { Scope } from "../promote-core";
 import { isOwnedClone, syncOwnedClone } from "../owned-clone";
 import { GitReadMemo } from "../git-read-memo";
 import { loadProjectContext, resolveProjectDataRepo } from "../command-context";
@@ -758,9 +756,6 @@ export function registerUpdate(program: Command): void {
           discardLocal: opts.discardLocal === true,
         });
         results.push(...remoteOutcome.results);
-        if (dataRepo !== undefined) {
-          await removeFinishedProposals(dataRepo, manifest, results);
-        }
 
         printUpdateOutput({
           project,
@@ -792,31 +787,26 @@ export function registerUpdate(program: Command): void {
 }
 
 /**
- * Deletes the local proposal branch of each item whose proposal the remote
- * finished: merged, or deleted after a review.
+ * Rule R for a copy-directory item or a subagent with a project edit: the
+ * edit is in `main`, or it is what this project sent and that was merged.
  */
-async function removeFinishedProposals(
-  dataRepo: string,
-  manifest: Manifest,
-  results: readonly UpdateResult[],
-): Promise<void> {
-  for (const result of results) {
-    if (result.action === "error" || result.action === "held") continue;
-    // Fragment output rows carry an output name, not a lock key.
-    let parsed: ReturnType<typeof parseLockKey>;
-    try {
-      parsed = parseLockKey(result.key);
-    } catch {
-      continue;
-    }
-    if (parsed.source !== "data") continue;
-    await removeFinishedProposal({
-      dataRepo,
-      manifest,
-      kind: parsed.kind,
-      name: parsed.name,
-    });
-  }
+async function takeMainForEdit(
+  ctx: UpdateContext,
+  parsed: { kind: ItemKind; name: string },
+  scope: Scope,
+  selected: LockEntry,
+): Promise<TakeMainReason["reason"] | null> {
+  if (ctx.dataRepo === undefined || selected.source !== "data") return null;
+  const reason = await takeMainReason({
+    project: ctx.project,
+    dataRepo: ctx.dataRepo,
+    manifest: ctx.manifest,
+    kind: parsed.kind,
+    name: parsed.name,
+    scope,
+    selectedCommit: selected.sourceCommit,
+  });
+  return reason?.reason ?? null;
 }
 
 interface UpdateDataSync {
@@ -2145,25 +2135,18 @@ async function planUpdatePreflight(
           memo: ctx.memo,
         });
         snapshotParts.push(...planned.snapshotParts);
-        // An edit that this machine proposed lives on the proposal branch.
-        // When the default branch moves, the edit was merged, changed in
-        // review, or replaced, so the new version replaces it without a
-        // question.
-        const proposed =
+        // Rule R: the edit is in main, or it is what this project sent and
+        // that was merged. Then the new version loses nothing, so it replaces
+        // the edit without a question.
+        const takeMain =
           planned.changes.length > 0 &&
-          entryIdentity(selectedEntry) !== entryIdentity(currentEntry) &&
-          (
-            await proposalFor({
-              project: ctx.project,
-              dataRepo: ctx.dataRepo,
-              manifest: ctx.manifest,
-              kind: parsed.kind,
-              name: parsed.name,
-              scope: target.scope,
-            })
-          )?.matchesLocal === true;
-        if (proposed) {
-          snapshotParts.push(`proposed:${target.scope}:${target.key}`);
+          entryIdentity(selectedEntry) !== entryIdentity(currentEntry)
+            ? await takeMainForEdit(ctx, parsed, target.scope, selectedEntry)
+            : null;
+        if (takeMain !== null) {
+          snapshotParts.push(
+            `take-main:${takeMain}:${target.scope}:${target.key}`,
+          );
         } else if (
           ctx.discardLocal !== true &&
           planned.changes.length > 0 &&
@@ -2192,21 +2175,15 @@ async function planUpdatePreflight(
           memo: ctx.memo,
         });
         snapshotParts.push(...planned.snapshotParts);
-        const proposed =
+        const takeMain =
           planned.changes.length > 0 &&
-          entryIdentity(selectedEntry) !== entryIdentity(currentEntry) &&
-          (
-            await proposalFor({
-              project: ctx.project,
-              dataRepo: ctx.dataRepo,
-              manifest: ctx.manifest,
-              kind: parsed.kind,
-              name: parsed.name,
-              scope: target.scope,
-            })
-          )?.matchesLocal === true;
-        if (proposed) {
-          snapshotParts.push(`proposed:${target.scope}:${target.key}`);
+          entryIdentity(selectedEntry) !== entryIdentity(currentEntry)
+            ? await takeMainForEdit(ctx, parsed, target.scope, selectedEntry)
+            : null;
+        if (takeMain !== null) {
+          snapshotParts.push(
+            `take-main:${takeMain}:${target.scope}:${target.key}`,
+          );
         } else if (
           ctx.discardLocal !== true &&
           planned.changes.length > 0 &&
@@ -2312,27 +2289,30 @@ async function planUpdatePreflight(
         changes.push(...fragmentDestruction.changes);
         continue;
       }
-      // Edits that this machine proposed, and that the default branch now
-      // replaces, are not lost: they are on the proposal branches. While no
-      // owner's pin moves, the pull request is still open, so the edit stays.
-      const ownerMoved = (fragmentOwners.get(plan.target) ?? []).some(
+      // Rule R for an output file: every edited value is in main, or is what
+      // this project sent and that was merged. While no owner's pin moves,
+      // nothing changes, so the edit stays.
+      const movedOwner = (fragmentOwners.get(plan.target) ?? []).find(
         (owner) =>
           owner.outcome.fragment?.entry !== undefined &&
           entryIdentity(owner.outcome.fragment.entry) !==
             entryIdentity(owner.entry),
       );
+      const selectedCommit = movedOwner?.outcome.fragment?.entry;
       if (
-        ownerMoved &&
+        selectedCommit !== undefined &&
+        selectedCommit.source === "data" &&
         ctx.dataRepo !== undefined &&
-        (await outputEditsProposed({
+        (await outputEditsTakeMain({
           project: ctx.project,
           dataRepo: ctx.dataRepo,
           manifest: ctx.manifest,
           lock: projectLock,
           target: plan.target,
+          selectedCommit: selectedCommit.sourceCommit,
         }))
       ) {
-        snapshotParts.push(`proposed-output:${plan.target}`);
+        snapshotParts.push(`take-main-output:${plan.target}`);
         continue;
       }
       // Items share this output file, so one edit holds all of them.

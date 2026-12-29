@@ -98,10 +98,12 @@ export interface StatusRow {
   upstreamDirty?: boolean;
   sourceCommit?: string;
   /**
-   * The proposal branch in the capshelf-owned clone that holds exactly the
-   * project's local change.
+   * The proposal branch in the capshelf-owned clone, while the project's copy
+   * equals what this project sent.
    */
   proposedOn?: string;
+  /** This project sent the item: "sent", or "changed-since" the send. */
+  proposal?: "sent" | "changed-since";
   /**
    * Values of a fragment that the project changed in the generated output.
    * `promote` sends the ones this fragment alone owns.

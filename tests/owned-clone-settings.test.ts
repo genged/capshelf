@@ -165,9 +165,7 @@ describe("settings edited in the project file", () => {
       expect(
         run(project, ["promote", "settings/tools", "--yes"]).exitCode,
       ).toBe(0);
-      expect(run(project, ["status"]).stdout).toContain(
-        "proposed on propose/settings-tools",
-      );
+      expect(run(project, ["status"]).stdout).toContain("sent for review");
       await $`git -C ${seed} fetch -q`.quiet();
       await $`git -C ${seed} merge -q --ff-only origin/propose/settings-tools`.quiet();
       const path = join(seed, "settings", "tools", "settings.json");
@@ -217,9 +215,7 @@ describe("settings edited in the project file", () => {
         await readFile(settingsPath(project), "utf-8"),
       );
       expect(settings.model).toBe("sonnet");
-      expect(run(project, ["status"]).stdout).toContain(
-        "proposed on propose/settings-tools",
-      );
+      expect(run(project, ["status"]).stdout).toContain("sent for review");
     },
     CLI_INTEGRATION_TEST_TIMEOUT_MS,
   );

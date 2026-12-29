@@ -33,7 +33,7 @@ const CheckSchema = z.discriminatedUnion("expect", [
   }),
   z.object({
     config: z.string(),
-    role: z.enum(["old-code", "open-bug", "limit"]),
+    role: z.enum(["old-code", "open-bug", "limit", "rejected-design"]),
     expect: z.literal("violates"),
     invariant: z.string().regex(/^\w+$/),
     bug: z.string().optional(),

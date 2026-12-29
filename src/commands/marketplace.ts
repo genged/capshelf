@@ -61,6 +61,7 @@ import { findProjectRoot } from "../paths";
 import { isOwnedClone } from "../owned-clone";
 import { publishThroughOwnedClone } from "../owned-publish";
 import { proposalBranchFor } from "../proposal";
+import { proposalKey } from "../owned-proposals";
 import { assertConfined } from "../path-safety";
 import {
   collectSelectedSkill,
@@ -1217,6 +1218,7 @@ async function commitMarketplaceChange(input: {
   const project = findProjectRoot();
   const manifest = project ? await loadManifest(project) : null;
   if (
+    project === null ||
     manifest === null ||
     !isOwnedClone(manifest, dataRepo) ||
     (await originRemoteUrl(dataRepo)) === null
@@ -1248,6 +1250,8 @@ async function commitMarketplaceChange(input: {
     label: () => input.label,
     branch: () => proposalBranchFor(input.branchLabel),
     message: () => message,
+    key: () => proposalKey(project, input.branchLabel),
+    paths: () => ownedRoots,
   });
   if (!input.opts.json && outcome.push !== undefined) {
     console.log(`  pushed to ${outcome.push.branch}`);

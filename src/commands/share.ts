@@ -33,6 +33,10 @@ export function registerShare(program: Command): void {
       "--yes",
       "authorize without prompting: the commands a plugin runs in project scope, and the push from the capshelf-owned data repo clone",
     )
+    .option(
+      "--send-mine",
+      "pr mode: send your version when another person changed the item on its proposal",
+    )
     .option("-m, --message <msg>", "git commit message")
     .option("--json", "output JSON")
     .addHelpText(

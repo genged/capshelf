@@ -29,6 +29,14 @@ export function registerPromote(program: Command): void {
       "--yes",
       "push from the capshelf-owned data repo clone without asking",
     )
+    .option(
+      "--include-theirs",
+      "pr mode: merge another person's change to the item into your copy, then send",
+    )
+    .option(
+      "--send-mine",
+      "pr mode: send your version when another person changed the item on its proposal",
+    )
     .option("--json", "output JSON")
     .action(
       async (

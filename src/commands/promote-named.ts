@@ -116,7 +116,11 @@ import { sanitizeDisplayText } from "../pick-core";
 import { unwatchedPathsForItem } from "../promote-catalog";
 import { globalOpts } from "../global-options";
 import { isOwnedClone } from "../owned-clone";
-import { promoteThroughOwnedClone } from "./promote-owned";
+import {
+  printPullRequestLine,
+  promoteThroughOwnedClone,
+} from "./promote-owned";
+import type { ProposalChoice } from "../owned-publish";
 import {
   ambiguousEditError,
   fragmentProjectEdits,
@@ -129,6 +133,10 @@ export interface PromoteOptions {
   staleOk?: boolean;
   /** Consent to push from the capshelf-owned clone without a question. */
   yes?: boolean;
+  /** pr mode: merge another person's change on the branch into the copy. */
+  includeTheirs?: boolean;
+  /** pr mode: send this copy over another person's change on the branch. */
+  sendMine?: boolean;
   /** Dotted output paths whose project-only values join the fragment. */
   pick?: string[];
   suppressGuidance?: boolean;
@@ -153,12 +161,24 @@ interface SyncOptions {
   previewGuard?: PromotePreviewGuard;
 }
 
+function proposalChoice(opts: PromoteOptions): ProposalChoice | undefined {
+  if (opts.includeTheirs && opts.sendMine) {
+    throw new PreconditionError(
+      "promote takes --include-theirs or --send-mine, not both",
+    );
+  }
+  if (opts.includeTheirs) return "include-theirs";
+  if (opts.sendMine) return "send-mine";
+  return undefined;
+}
+
 export async function promoteOne(
   itemRef: string,
   opts: PromoteOptions,
   cmd: Command,
 ): Promise<PromoteResult> {
   const ref = parseItemRef(itemRef);
+  const choice = proposalChoice(opts);
   if (opts.local && ref.kind) {
     assertLocalScopeSupported(ref.kind, ref.name, "promote --local");
   }
@@ -201,6 +221,7 @@ export async function promoteOne(
       yes: opts.yes === true,
       json: opts.json === true,
       ...(opts.message !== undefined && { message: opts.message }),
+      ...(choice !== undefined && { choice }),
       promoteIn: (repo, projectLock, localLock) =>
         opts.local
           ? promoteLocalTracked(project, repo, localLock, ref, opts)
@@ -283,26 +304,16 @@ function printPromoteResult(result: PromoteResult): void {
     console.log(`  pushed to ${push.branch}`);
     return;
   }
-  console.log(`✓ proposed data/${item} on ${push.branch}`);
-  console.log(`  commit ${push.commit.slice(0, 7)}, pushed`);
-  const pr = push.pullRequest;
-  if (pr?.state === "opened") console.log(`  pull request ${pr.url}`);
-  else if (pr?.state === "updated") console.log(`  updated ${pr.url}`);
-  else if (pr?.state === "open-manually") {
-    console.log("  open the pull request:");
-    console.log(`    ${pr.url}`);
-  } else {
-    console.log(
-      `  open a pull request from ${push.branch} on the data repo host`,
-    );
-  }
-  console.log("");
   console.log(
-    "your project keeps the change. The lock still points at the default branch.",
+    push.unchanged
+      ? `✓ your change to ${item} is already waiting for review; nothing new to send`
+      : `✓ your change to ${item} is waiting for review`,
   );
-  console.log("when the pull request is done:");
+  printPullRequestLine(push);
+  console.log("");
+  console.log("your project keeps the change. When the review is done:");
   console.log(`  merged    ${PRODUCT_NAME} update ${item}`);
-  console.log(`  rejected  ${PRODUCT_NAME} revert ${item}`);
+  console.log(`  declined  ${PRODUCT_NAME} revert ${item}`);
 }
 
 /**
