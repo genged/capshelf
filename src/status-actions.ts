@@ -102,6 +102,48 @@ export function actionsForRow(
     return out;
   }
 
+  // A change this project sent for review: what to run depends on the
+  // review, not only on the drift (src/owned-proposals.ts sentState).
+  const proposal = system ? undefined : row.proposal;
+  if (proposal === "merged") {
+    add(verb("update"), "Take the merged version. It holds your change.");
+    return out;
+  }
+  const sent = proposal === "sent";
+  const later = proposal === "changed-since";
+  // "keep the edit …" becomes a sentence about a declined or closed review.
+  const declined = (action: string): string =>
+    row.review?.pullRequest?.state === "closed"
+      ? `The pull request was closed without a merge. ${action[0]!.toUpperCase()}${action.slice(1)}`
+      : `If the pull request is declined, ${action}`;
+  if (sent) {
+    add(
+      `${prefix} status ${ref} --check-upstream`,
+      "See whether the pull request is open, merged, or closed.",
+    );
+  }
+  const promote = (extra: string, purpose: string): void => {
+    if (sent) return;
+    add(
+      verb("promote", extra),
+      later ? "Add the later edit to the pull request." : purpose,
+    );
+  };
+  const keepLocal = (): void =>
+    add(
+      verb("keep-local"),
+      sent
+        ? declined("keep the edit in this project.")
+        : "Keep the edit as intended divergence.",
+    );
+  const revert = (): void =>
+    add(
+      verb("revert"),
+      sent
+        ? declined("discard the edit and restore the pin.")
+        : "Discard the edit and restore the pin.",
+    );
+
   switch (row.state) {
     case "ok":
     case "source_filtered":
@@ -122,9 +164,9 @@ export function actionsForRow(
         );
         break;
       }
-      add(verb("promote"), "Publish the edit to the shelf.");
-      add(verb("keep-local"), "Keep the edit as intended divergence.");
-      add(verb("revert"), "Discard the edit and restore the pin.");
+      promote("", "Publish the edit to the shelf.");
+      keepLocal();
+      revert();
       break;
     case "drifted_and_update":
       if (isCopyDirectoryItemKind(row.kind) && !system) {
@@ -138,13 +180,13 @@ export function actionsForRow(
         "Take the shelf version. The command asks before it overwrites the edit.",
       );
       if (!system) {
-        add(
-          verb("promote", " --stale-ok"),
+        promote(
+          " --stale-ok",
           "Publish the local edit over the newer shelf version.",
         );
-        add(verb("keep-local"), "Keep the edit as intended divergence.");
+        keepLocal();
       }
-      add(verb("revert"), "Discard the edit and restore the pin.");
+      revert();
       break;
     case "missing_installed":
       add(verb("apply"), "Materialize the pinned content.");
@@ -152,7 +194,7 @@ export function actionsForRow(
     case "missing_output":
     case "output_drift":
       if ((row.fragmentEdits?.length ?? 0) > 0) {
-        add(verb("promote"), "Publish the values this project changed.");
+        promote("", "Publish the values this project changed.");
       }
       add(verb("apply"), "Rewrite the generated output from the pin.");
       break;
