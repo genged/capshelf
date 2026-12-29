@@ -123,6 +123,81 @@ describe("describe", () => {
     ).toBe("drifted (current ff00)");
   });
 
+  test("a sent change names the review state that status knows", () => {
+    const drifted = (overrides: Partial<StatusRow>) =>
+      describeRow(
+        row({ state: "drifted_local", currentSha: "ff00", ...overrides }),
+        "/data/repo",
+      );
+    const pull = (state: "open" | "merged" | "closed") => ({
+      number: 42,
+      state,
+      url: "https://github.com/o/r/pull/42",
+    });
+    expect(drifted({ proposal: "sent" })).toBe(
+      "drifted (current ff00) · sent for review",
+    );
+    expect(
+      drifted({
+        proposal: "sent",
+        review: {
+          pullRequest: pull("open"),
+          merged: false,
+          otherVersion: false,
+        },
+      }),
+    ).toBe("drifted (current ff00) · waiting for review (#42)");
+    expect(
+      drifted({
+        proposal: "sent",
+        review: {
+          pullRequest: pull("closed"),
+          merged: false,
+          otherVersion: false,
+        },
+      }),
+    ).toBe("drifted (current ff00) · closed without a merge (#42)");
+    expect(
+      describeRow(
+        row({
+          state: "drifted_and_update",
+          upstreamSha: "newsha",
+          proposal: "merged",
+        }),
+        "/data/repo",
+      ),
+    ).toBe(
+      "drifted + update available → newsha · merged — run: capshelf update skills/a",
+    );
+    expect(drifted({ proposal: "merged" })).toBe(
+      "drifted (current ff00) · merged — run: capshelf update skills/a",
+    );
+    expect(
+      drifted({
+        proposal: "merged",
+        review: {
+          pullRequest: pull("merged"),
+          merged: true,
+          otherVersion: false,
+        },
+      }),
+    ).toBe(
+      "drifted (current ff00) · merged (#42) — run: capshelf update skills/a",
+    );
+    expect(
+      drifted({
+        proposal: "changed-since",
+        review: {
+          pullRequest: pull("open"),
+          merged: false,
+          otherVersion: true,
+        },
+      }),
+    ).toBe(
+      "drifted (current ff00) · changed again since you sent it (#42 waiting for review) · the review branch has another person's version",
+    );
+  });
+
   test("missing_source_commit names the unreachable pin", () => {
     expect(
       describeRow(

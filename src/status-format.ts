@@ -82,8 +82,10 @@ export function describe(r: StatusRow, dataRepo: string | null): string {
         : `update available → ${r.upstreamSha} (cli upgraded)`;
     case "drifted_local":
       return driftDescription(r);
-    case "drifted_and_update":
-      return `drifted + update available → ${r.upstreamSha}`;
+    case "drifted_and_update": {
+      const phrase = proposalPhrase(r);
+      return `drifted + update available → ${r.upstreamSha}${phrase ? ` · ${phrase}` : ""}`;
+    }
     case "missing_installed":
       return "installed files missing — run: capshelf apply";
     case "missing_output":
@@ -129,10 +131,38 @@ function projectEditLabel(r: StatusRow): string | null {
   return `changed in the project: ${parts.join(", ")} — promote to share, apply to drop`;
 }
 
+/**
+ * What happened to the change this project sent. The pull request number and
+ * the other version appear only after `status --check-upstream`.
+ */
 function proposalPhrase(r: StatusRow): string | null {
-  if (r.proposal === "sent") return "sent for review";
-  if (r.proposal === "changed-since") return "changed again since you sent it";
-  return null;
+  if (r.proposal === undefined) return null;
+  const pull = r.review?.pullRequest;
+  const number = pull ? `#${pull.number}` : null;
+  let phrase: string;
+  if (r.proposal === "merged") {
+    phrase = `merged${number ? ` (${number})` : ""} — run: capshelf update ${r.kind}/${r.name}`;
+  } else if (r.proposal === "sent") {
+    phrase =
+      pull?.state === "open"
+        ? `waiting for review (${number})`
+        : pull?.state === "closed"
+          ? `closed without a merge (${number})`
+          : "sent for review";
+  } else {
+    const review =
+      pull?.state === "open"
+        ? ` (${number} waiting for review)`
+        : pull?.state === "closed"
+          ? ` (${number} closed without a merge)`
+          : pull?.state === "merged"
+            ? ` (${number} merged)`
+            : "";
+    phrase = `changed again since you sent it${review}`;
+  }
+  return r.review?.otherVersion
+    ? `${phrase} · the review branch has another person's version`
+    : phrase;
 }
 
 function driftDescription(r: StatusRow): string {

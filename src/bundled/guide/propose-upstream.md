@@ -11,7 +11,15 @@ capshelf promote <item> -m "why" --yes      # only with the user's permission
 ```
 
 The project keeps the edit, and its lock stays on the default branch.
-`status` shows "sent for review". After the pull request:
+`status` shows "sent for review". To learn whether the pull request is still
+open, was merged, or was closed, fetch first:
+
+```bash
+capshelf status <item> --check-upstream
+```
+
+It also says when another person changed the item on the review branch.
+After the pull request:
 
 ```bash
 capshelf update <item>     # merged: takes the merged version, and says so

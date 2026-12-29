@@ -293,6 +293,72 @@ describe("capshelf-owned data repo clone", () => {
   );
 
   test(
+    "status --check-upstream fetches the clone and says merged after a merge on the host",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await $`git -C ${r.seed} fetch -q`.quiet();
+      await $`git -C ${r.seed} merge -q --no-ff -m ${"merge the proposal"} origin/propose/skills-hello`.quiet();
+      await $`git -C ${r.seed} push -q origin main`.quiet();
+
+      // Without a fetch, status cannot know about the merge.
+      expect(m.run(p, ["status"]).stdout).toContain("sent for review");
+
+      const status = m.run(p, ["status", "--check-upstream"]);
+      expect(status.exitCode).toBe(0);
+      expect(status.stdout).toContain("fetching");
+      expect(status.stdout).toContain("2 new commits");
+      const line = status.stdout
+        .split("\n")
+        .find((entry) => entry.includes("skills/hello"));
+      expect(line).toContain("merged — run: capshelf update skills/hello");
+      expectPlainWords(line ?? "");
+
+      const json = JSON.parse(
+        m.run(p, ["status", "--check-upstream", "--json"]).stdout,
+      );
+      const row = json.items.find(
+        (item: { name: string }) => item.name === "hello",
+      );
+      expect(row.proposal).toBe("merged");
+      expect(row.review).toEqual({ merged: true, otherVersion: false });
+
+      const before = await lockText(p);
+      expect(m.run(p, ["update", "hello"]).exitCode).toBe(0);
+      expect(await lockText(p)).not.toBe(before);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "status --check-upstream names another person's version on the review branch",
+    async () => {
+      const { m, r, p } = await setup("pr");
+      await appendFile(skillPath(p), "v2\n");
+      expect(m.run(p, ["promote", "hello", "--yes"]).exitCode).toBe(0);
+      await reviewerCommit(r, "skills/hello/SKILL.md", "suggestion\n");
+
+      expect(m.run(p, ["status"]).stdout).not.toContain(
+        "another person's version",
+      );
+      const status = m.run(p, ["status", "--check-upstream"]);
+      expect(status.exitCode).toBe(0);
+      expect(status.stdout).toContain(
+        "sent for review · the review branch has another person's version",
+      );
+      const json = JSON.parse(
+        m.run(p, ["status", "--check-upstream", "--json"]).stdout,
+      );
+      const row = json.items.find(
+        (item: { name: string }) => item.name === "hello",
+      );
+      expect(row.review).toEqual({ merged: false, otherVersion: true });
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
     "a squash merge with a reviewer edit holds without gh, and --discard-local takes main",
     async () => {
       const { m, r, p } = await setup("pr");

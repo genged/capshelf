@@ -1,4 +1,4 @@
-import { sentState } from "./owned-proposals";
+import { reviewState, sentState } from "./owned-proposals";
 import { proposalBranch } from "./proposal";
 import { fragmentProjectEdits } from "./fragment-project-edits";
 import { describeChange } from "./fragment-attribution";
@@ -854,6 +854,31 @@ async function itemFragmentContributionState(
     if (targetState === "drifted") state = "drifted";
   }
   return state;
+}
+
+/**
+ * The review facts of each row that this project sent, from the host and the
+ * fetched owned clone. A pull request the host reports as merged turns "sent"
+ * into "merged".
+ */
+export async function addReviewStates(
+  rows: StatusRow[],
+  input: { project: string; clone: string; upstream: string | null },
+): Promise<void> {
+  for (const row of rows) {
+    if (row.source !== "data" || row.proposal === undefined) continue;
+    const review = await reviewState({
+      ...input,
+      kind: row.kind,
+      name: row.name,
+    });
+    if (review === null) continue;
+    row.review = review;
+    if (row.proposal === "sent" && review.merged) {
+      row.proposal = "merged";
+      delete row.proposedOn;
+    }
+  }
 }
 
 /** The offline proposal facts of one edited row (src/owned-proposals.ts). */

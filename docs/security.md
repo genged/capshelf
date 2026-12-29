@@ -252,6 +252,9 @@ that boundary:
   - `update` and `add` fetch and fast-forward the owned clone first.
   - `apply` and `status` fetch only when the lock pins a commit that the clone
     does not have. The lock never changes.
+  - `status --check-upstream` fetches and fast-forwards the owned clone. In
+    pr mode it also runs `gh pr list` to read the state of each pull request
+    that the project sent.
   - `promote`, `share`, and the `marketplace` mutations fetch, then push after
     consent. In pr mode they also run `gh` to open a pull request.
   - `data upstream` pushes the history of a data repo on this machine to a

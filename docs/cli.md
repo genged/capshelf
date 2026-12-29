@@ -345,7 +345,7 @@ registered.
 | `ls` | list items in master plus user-level runtime skills by default, in this project (`--here`), or user-level runtime skills only (`--user`); master/project listings show descriptions and `#tags` from item metadata; `--tag` filters master/project listings; appends a `bundles/` section for data-repo bundles | implemented |
 | `show <item>` | print metadata + content for one item, including relations and current/locked declared needs, plus runtime target coverage for MCP and subagents; `--target` narrows to one runtime | implemented |
 | `search <query...>` | search available items (data repo + system) and bundles by name, tags, description, and content; supports `--kind` and `--json`; zero matches exit 0 | implemented |
-| `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a `context/` section estimates the skill listing and counts the MCP servers that each runtime loads (see Always-loaded context); a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches every tracked remote repository and reports which remote items moved; a ref that names no tracked or reported item exits 2 (`not tracked in this project`), also with `--json` and `--strict` | implemented |
+| `status [<item>]` | drift / update report plus orthogonal `needsState` freshness and locked needs; subagent JSON includes deterministic per-target state; a sub-line names any runtime target an MCP or subagent item does not cover; a plugin row counts the hooks and MCP servers the plugin runs; a `context/` section estimates the skill listing and counts the MCP servers that each runtime loads (see Always-loaded context); a skill row counts the times Claude Code invoked it, from the local transcripts (see Skill invocations in status); `--project` and `--local` filter scopes; `--user` shows only user-level runtime skills; `--diff` shows locked-to-installed and locked-to-upstream comparisons; `--diff-view installed\|upstream\|all` selects a comparison; `--check-upstream` fetches the owned data repo clone and every tracked remote repository, reports which remote items moved, and reports the state of each pull request that this project sent (see A proposal); a ref that names no tracked or reported item exits 2 (`not tracked in this project`), also with `--json` and `--strict` | implemented |
 | `add [item]` | install a new item from the bound data repo, materializing exactly what the pin contains; with no item, opens the interactive picker (see The picker); MCP and subagent installs report per-runtime target coverage; an already-installed standalone item is a byte- and lock-stable no-op; `--local` installs a clone-local copy item; `--yes` authorizes collateral fragment-output loss for a new fragment, standalone or expanded from a bundle; a ref whose first segment is not an item kind is refused with exit 3 and the supported kinds, because `owner/repo` shorthand is shaped exactly like `kind/name`; a repository URL instead of a ref installs a skill or a whole plugin from outside the shelf, with `--as`, `--ref`, `--path`, `--plugin`, and `--list`. A plugin that runs a hook or an MCP server, or has an `unknown` entry, asks for consent, and `--yes` gives it | implemented |
 | `rm <item>` | remove a locked data item and report every output it reconciled; clean reproducible content is prompt-free, while local edits, modes, extra paths, subagent drift, and fragment comment loss require consent or `--yes` | implemented |
 | `get-path <item>` | print the editable path. It finds the item in project or local scope. It refuses an item that both locks hold. With the capshelf-owned clone, a fragment or subagent prints its runtime output file, and `--source` prints the source file in the data repo. Subagents and MCP support `--target`, while `--output` returns the corresponding runtime output. `--json` adds `scope` (`project` or `local`) | implemented |
@@ -538,8 +538,21 @@ branch of the clone.
   other edit is held, as any edit is. Then `update <item> --merge` or
   `--discard-local` decides.
 - `status` shows "sent for review" while the project's copy equals what it
-  sent, and "changed again since you sent it" after a later edit. `status`
-  does not fetch, so it does not say whether the pull request is open.
+  sent, and "changed again since you sent it" after a later edit. When what
+  the project sent is in the default branch of the clone, `status` shows
+  "merged — run: capshelf update <item>". The project's copy must still
+  equal what it sent.
+  `status` does not fetch, so these facts are only as new as the clone.
+- `status --check-upstream` fetches and fast-forwards the owned clone first.
+  With `gh` and a `github.com` upstream, it also reads the pull request
+  whose head holds what the project sent. It shows "waiting for review
+  (#42)", "merged (#42)", or "closed without a merge (#42)". A squash merge
+  shows as merged only through `gh`. Without `gh`, the number is not shown.
+  Another person can change the item on the branch. Until the project takes
+  that version, the row adds "the review branch has another person's
+  version". `--json` gives each such row a `review` object:
+  `merged`, `otherVersion`, and `pullRequest` with `number`, `state`, and
+  `url`.
 - `gh` opens the pull request for a `github.com` upstream. When `gh` is
   missing or fails, the output prints the `pull/new/<branch>` URL. For other
   hosts, open the pull request from the printed branch name. Forks are not
