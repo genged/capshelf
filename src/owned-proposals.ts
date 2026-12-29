@@ -50,6 +50,7 @@ import { projectIdFor } from "./project-lock";
 import type { Scope } from "./promote-core";
 import { githubRepo, proposalBranch, refExists } from "./proposal";
 import { subagentSourceCandidates } from "./subagents";
+import { z } from "zod";
 
 export const PROJECT_TRAILER = "Capshelf-Project";
 
@@ -438,12 +439,13 @@ export async function outputEditsTakeMain(input: {
   return edited > 0;
 }
 
-export type SentState = "sent" | "changed-since";
+export type SentState = "sent" | "changed-since" | "merged";
 
 /**
  * Offline facts for `status`: the project sent this item, and its copy still
- * equals what it sent, or it changed since. Null when the project never sent
- * it, or what it sent is in `main` already.
+ * equals what it sent, or it changed since. "merged" when what it sent is in
+ * `main` and the copy still equals it, so `update` takes `main`. Null when
+ * the project never sent it, or it sent an older version that is in `main`.
  */
 export async function sentState(input: {
   project: string;
@@ -460,7 +462,7 @@ export async function sentState(input: {
   const key = proposalKey(input.project, itemLabel(kind, name));
   const pushed = await readRef(dataRepo, proposalRef(key, "pushed"));
   if (pushed === null) return null;
-  if (await isAncestor(dataRepo, pushed, "HEAD")) return null;
+  const inMain = await isAncestor(dataRepo, pushed, "HEAD");
   const matches = isFragmentItemKind(kind)
     ? await fragmentEditsMatchCommit({
         ...input,
@@ -469,7 +471,176 @@ export async function sentState(input: {
         commit: pushed,
       })
     : await localMatchesCommit({ ...input, dataRepo, commit: pushed });
+  if (inMain) return matches ? "merged" : null;
   return matches ? "sent" : "changed-since";
+}
+
+export interface PullRequestState {
+  number: number;
+  state: "open" | "merged" | "closed";
+  url: string;
+}
+
+/** What `status --check-upstream` learns from the host and the fetched clone. */
+export interface ReviewState {
+  /** The pull request whose head holds what this project sent. */
+  pullRequest?: PullRequestState;
+  /** What this project sent is in `main` or in a merged pull request head. */
+  merged: boolean;
+  /** Another person's unmerged commit changed the item on the branch. */
+  otherVersion: boolean;
+}
+
+const PullRequestListSchema = z.array(
+  z.object({
+    number: z.number(),
+    state: z.enum(["OPEN", "MERGED", "CLOSED"]),
+    url: z.string(),
+    headRefOid: z.string(),
+  }),
+);
+
+type ListedPullRequest = z.infer<typeof PullRequestListSchema>[number];
+
+/** The pull requests of a branch, newest first. Empty without `gh`. */
+async function pullRequestsFor(
+  upstream: string | null,
+  branch: string,
+): Promise<ListedPullRequest[]> {
+  const repo = upstream === null ? null : githubRepo(upstream);
+  if (repo === null) return [];
+  const listed = await runGh([
+    "pr",
+    "list",
+    "-R",
+    repo,
+    "--head",
+    branch,
+    "--state",
+    "all",
+    "--limit",
+    "20",
+    "--json",
+    "number,state,url,headRefOid",
+  ]);
+  if (listed.exitCode !== 0) return [];
+  try {
+    return PullRequestListSchema.parse(JSON.parse(listed.stdout));
+  } catch {
+    return [];
+  }
+}
+
+async function headHolds(
+  clone: string,
+  head: string,
+  commit: string,
+): Promise<boolean> {
+  if (head === commit) return true;
+  const present = await sourceRead(clone, [
+    "cat-file",
+    "-e",
+    `${head}^{commit}`,
+  ]);
+  return present.exitCode === 0 && (await isAncestor(clone, commit, head));
+}
+
+/**
+ * The review facts of one item that this project sent. Reads the clone as it
+ * is, so the caller fetches first. `main` is the clone's HEAD.
+ */
+export async function reviewState(input: {
+  clone: string;
+  upstream: string | null;
+  project: string;
+  kind: ItemKind;
+  name: string;
+}): Promise<ReviewState | null> {
+  const { clone, kind, name } = input;
+  const key = proposalKey(input.project, itemLabel(kind, name));
+  const pushed = await readRef(clone, proposalRef(key, "pushed"));
+  if (pushed === null) return null;
+  const branch = proposalBranch(kind, name);
+  const pulls = await pullRequestsFor(input.upstream, branch);
+  const holding: ListedPullRequest[] = [];
+  for (const pull of pulls) {
+    if (await headHolds(clone, pull.headRefOid, pushed)) holding.push(pull);
+  }
+  const chosen =
+    holding.find((pull) => pull.state === "OPEN") ?? holding[0] ?? null;
+  const heads = holding
+    .filter((pull) => pull.state === "MERGED")
+    .map((pull) => pull.headRefOid);
+  const merged = await provenMerged(clone, pushed, "HEAD", heads);
+  const pending = await readRef(clone, proposalRef(key, "pending"));
+  const otherVersion = await otherVersionOnBranch({
+    clone,
+    key,
+    branch,
+    paths: itemPaths(kind, name),
+    mine: pending === null ? [pushed] : [pushed, pending],
+    mergedHeads: heads,
+  });
+  return {
+    ...(chosen !== null && {
+      pullRequest: {
+        number: chosen.number,
+        state:
+          chosen.state === "OPEN"
+            ? "open"
+            : chosen.state === "MERGED"
+              ? "merged"
+              : "closed",
+        url: chosen.url,
+      },
+    }),
+    merged,
+    otherVersion,
+  };
+}
+
+/**
+ * The rule of 5.2 and 5.3 without the project's new commit: the branch holds
+ * a version of the item that this project did not send, that is not `main`'s
+ * on a merged branch, and that another person's unmerged commit made.
+ */
+async function otherVersionOnBranch(input: {
+  clone: string;
+  key: ProposalKey;
+  branch: string;
+  paths: string[];
+  mine: string[];
+  mergedHeads: string[];
+}): Promise<boolean> {
+  const { clone, key, paths } = input;
+  const tip = await readRef(clone, `refs/remotes/origin/${input.branch}`);
+  if (tip === null) return false;
+  const signature = await itemSignature(clone, tip, paths);
+  const sent = await commitsByProject(
+    clone,
+    key,
+    [tip, ...input.mine],
+    ["HEAD"],
+  );
+  for (const commit of sent) {
+    if ((await itemSignature(clone, commit, paths)) === signature) return false;
+  }
+  if (
+    (await provenMerged(clone, tip, "HEAD", input.mergedHeads)) &&
+    signature === (await itemSignature(clone, "HEAD", paths))
+  ) {
+    return false;
+  }
+  const others = await otherItemCommits({
+    repo: clone,
+    key,
+    tip,
+    main: "HEAD",
+    mine: input.mine,
+    mergedHeads: input.mergedHeads,
+    paths,
+  });
+  return others.length > 0;
 }
 
 /** The repo paths of an item, for `git log -- <paths>` and tree edits. */

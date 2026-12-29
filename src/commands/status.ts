@@ -21,6 +21,7 @@ import { createSkillInvocationReader } from "../skill-invocations";
 import { matchRefAcrossScopes } from "../targets";
 import { formatStatusHuman, formatUserSkillsHuman } from "../status-format";
 import {
+  addReviewStates,
   buildStatusReport,
   collectStatusDiffs,
   filterUserSkillsForRef,
@@ -28,6 +29,8 @@ import {
   rowFailsStrict,
 } from "../status-report";
 import { prepareOwnedDataRepo } from "../command-context";
+import { isOwnedClone, manifestUpstream, syncOwnedClone } from "../owned-clone";
+import type { Manifest } from "../manifest";
 
 interface StatusOptions {
   json?: boolean;
@@ -67,7 +70,7 @@ export function registerStatus(program: Command): void {
     .option("--user", "show user-level runtime skills only")
     .option(
       "--check-upstream",
-      "fetch every tracked remote repository and report which pins moved",
+      "fetch the data repo clone and every tracked remote repository; report which pins moved and the state of each pull request this project sent",
     )
     .action(
       async (
@@ -106,6 +109,12 @@ export function registerStatus(program: Command): void {
           project,
         });
 
+        // The owned clone is fetched first, so every proposal fact below reads
+        // the new `main` and the new proposal branches.
+        const ownedFetch =
+          opts.checkUpstream && opts.offline !== true
+            ? await fetchOwnedClone(manifest, dataRepo)
+            : null;
         const check = opts.checkUpstream
           ? await checkRemoteUpstreams({ remotes: loadedRemotes })
           : null;
@@ -115,6 +124,7 @@ export function registerStatus(program: Command): void {
           if (check.fetches.length > 0) {
             await saveRemotesLock(project, check.remotes);
           }
+          if (ownedFetch !== null) check.fetches.unshift(ownedFetch);
         }
         const remotes = check?.remotes ?? loadedRemotes;
 
@@ -130,6 +140,13 @@ export function registerStatus(program: Command): void {
           scope: { project: opts.project, local: opts.local },
           skillInvocations: createSkillInvocationReader({ persist: "disk" }),
         });
+        if (ownedFetch !== null && dataRepo !== null) {
+          await addReviewStates(report.rows, {
+            project,
+            clone: dataRepo,
+            upstream: manifestUpstream(manifest),
+          });
+        }
         const {
           rows,
           external,
@@ -298,6 +315,30 @@ function printDiffs(diffs: StatusDiff[], needsChanged: boolean): void {
     }
     if (diff.note) console.log(`note: ${diff.note}`);
   }
+}
+
+/** Fetches and fast-forwards the owned clone, reported like a remote fetch. */
+async function fetchOwnedClone(
+  manifest: Manifest,
+  dataRepo: string | null,
+): Promise<UpstreamFetchReport | null> {
+  const upstream = manifestUpstream(manifest);
+  if (upstream === null || dataRepo === null) return null;
+  if (!isOwnedClone(manifest, dataRepo)) return null;
+  const sync = await syncOwnedClone(dataRepo);
+  const ok = sync.state === "up_to_date" || sync.state === "fast_forwarded";
+  return {
+    upstream,
+    ok,
+    head: sync.after,
+    newCommits:
+      sync.state === "fast_forwarded"
+        ? sync.behind
+        : sync.state === "up_to_date"
+          ? 0
+          : null,
+    stderr: ok ? "" : (sync.fetchStderr ?? sync.guidance),
+  };
 }
 
 function printFetches(fetches: UpstreamFetchReport[]): void {

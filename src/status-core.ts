@@ -1,3 +1,4 @@
+import type { ReviewState, SentState } from "./owned-proposals";
 import type { ItemKind } from "./master";
 import { isFragmentItemKind } from "./master";
 import { PreconditionError } from "./errors";
@@ -102,8 +103,13 @@ export interface StatusRow {
    * equals what this project sent.
    */
   proposedOn?: string;
-  /** This project sent the item: "sent", or "changed-since" the send. */
-  proposal?: "sent" | "changed-since";
+  /**
+   * This project sent the item: "sent", "changed-since" the send, or
+   * "merged" when what it sent is merged and the copy still equals it.
+   */
+  proposal?: SentState;
+  /** Facts from `status --check-upstream`: the pull request and the branch. */
+  review?: ReviewState;
   /**
    * Values of a fragment that the project changed in the generated output.
    * `promote` sends the ones this fragment alone owns.
