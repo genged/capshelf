@@ -99,7 +99,10 @@ export async function beginDirectoryReplacement(
     attachStarted = true;
   } catch (error) {
     await restoreOrKeep(restore, firstErrorLine(error), backup);
-    await removeScratchTree(transactionDir, scope).catch(() => {});
+    // The backup still holds what the undo could not move back.
+    if (!(error instanceof DetachUndoError)) {
+      await removeScratchTree(transactionDir, scope).catch(() => {});
+    }
     throw error;
   }
 
@@ -137,6 +140,12 @@ async function removeCommittedScratch(
 }
 
 /**
+ * The detach stopped part way, and the move back failed too. Some entries are
+ * still in the backup, so the scratch folder must stay.
+ */
+class DetachUndoError extends Error {}
+
+/**
  * Move the contents of `target` to `backup`. If that fails part way, move back
  * what moved, so `target` is as it was, and rethrow. With mounts, create
  * `backup` first: a failure there means nothing moved, and a path already there
@@ -160,7 +169,7 @@ async function detachOrUndo(
     try {
       await attachTree(backup, target, layout, scope);
     } catch (undoError) {
-      throw new Error(
+      throw new DetachUndoError(
         `${firstErrorLine(error)}; moving the moved entries back also failed (${firstErrorLine(undoError)}). They are in ${backup}.`,
         { cause: undoError },
       );
@@ -298,7 +307,7 @@ export async function beginInstalledReconciliation(
     if (detached) {
       await restoreOrKeep(restore, firstErrorLine(error), backup);
       await removeScratchTree(backupDir, scope).catch(() => {});
-    } else {
+    } else if (!(error instanceof DetachUndoError)) {
       await removeScratchTree(backupDir, scope).catch(() => {});
     }
     throw error;

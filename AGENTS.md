@@ -78,8 +78,13 @@ More info: `docs/architecture.md`, `docs/cli.md`, `docs/testing.md`
   requires `CAPSHELF_E2E_BIN` and never builds, so a release lane can point it
   at an extracted archive.
 - `make check` runs typecheck, lint, the release-docs freeze check, the
-  doc-citation check, unit tests, all smoke tests, plus the end-to-end suite.
+  doc-citation check, the TLA+ models, unit tests, all smoke tests, plus the
+  end-to-end suite.
   `make check-doc-citations` runs the last one on its own.
+- `bun run check:tla` runs the TLA+ models in `tla/` with TLC. It needs Java
+  11 or later. `bun scripts/check-tla.ts --changed main` runs only the models
+  that cover the files you changed. When you change a covered file, run them,
+  and change the spec in the same commit if the steps it describes change.
 - `bun run src/cli.ts <verb> [args]` runs the CLI from source.
 - `bun run build` or `make build` compiles `dist/capshelf`.
 - `make install` builds and copies the binary to `~/.local/bin/capshelf`
@@ -89,9 +94,9 @@ the relevant smoke suite at minimum. Run `make check` before treating
 cross-command or layout work as done. For a docs-only change, `git diff --check` is usually
 enough.
 
-The four test layers, what each one proves, and the rules the end-to-end
-harness follows are in `docs/testing.md`. Read it before you add a test under
-`e2e/`.
+The four test layers, the model layer, what each one proves, and the rules
+the end-to-end harness follows are in `docs/testing.md`. Read it before you
+add a test under `e2e/` or a model under `tla/`.
 
 ## Git
 

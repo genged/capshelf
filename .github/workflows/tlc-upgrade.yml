@@ -1,0 +1,38 @@
+name: TLC upgrade
+
+# TLC rebuilds the jar of its release on each commit to its master branch.
+# tla/models.json pins a copy on a release of this repository. This job looks
+# for a new build once a week. For a new build, it keeps a copy and opens a
+# pull request that pins it. A person merges that pull request to upgrade.
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: tlc-upgrade
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    name: Look for a new TLC build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: ./.github/actions/bun-toolchain
+
+      - name: Look for a new build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bun scripts/tlc-upgrade.ts

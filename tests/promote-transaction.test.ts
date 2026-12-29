@@ -414,3 +414,44 @@ describe("beginInstalledReconciliation", () => {
     );
   });
 });
+
+// DirReplace.tla found this: with a held unit, the detach moves one entry at
+// a time. If a move fails and the move back fails too, the catch block used
+// to delete the scratch folder, with the entries that the error names.
+describe("a detach whose undo fails", () => {
+  for (const mode of ["replace", "reconcile"] as const) {
+    test(`${mode}: keeps every entry in the target or the named folder`, async () => {
+      const parent = await mkdtemp(join(tmpdir(), "capshelf-detach-undo-"));
+      const target = join(parent, "hello");
+      await mkdir(join(target, "cache"), { recursive: true });
+      await writeFile(join(target, "cache", "module"), "cached\n");
+      await writeFile(join(target, "SKILL.md"), "old\n");
+      await writeFile(join(target, "notes.md"), "the user's notes\n");
+      // A read-only unit cannot change parent, so it is held in place.
+      await chmod(join(target, "cache"), 0o555);
+      try {
+        const result = Bun.spawnSync({
+          cmd: [
+            process.execPath,
+            join(import.meta.dir, "detach-undo-child.ts"),
+            mode,
+            target,
+          ],
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(result.stderr.toString()).toBe("");
+        const report = JSON.parse(result.stdout.toString());
+        expect(report.message).toContain(
+          "moving the moved entries back also failed",
+        );
+        expect(report.named).not.toBeNull();
+        expect([...report.target, ...report.backup].sort()).toEqual(
+          expect.arrayContaining(["SKILL.md", "cache", "notes.md"]),
+        );
+      } finally {
+        await chmod(join(target, "cache"), 0o755);
+      }
+    });
+  }
+});

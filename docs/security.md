@@ -77,7 +77,15 @@ also writes these places outside the project:
     proposal. They record its last remote commit in a
     `capshelf.<branch>.retired` Git config key.
   - The commands that fetch or push through capshelf hold the lock file
-    `.git/capshelf.lock` while they work. `data sync` does not.
+    `.git/capshelf.lock` while they work. `data sync` does not. A command
+    that removes the lock of a stopped process first makes
+    `.git/capshelf.lock.break`, and removes it again.
+- **Project locks:** `$XDG_DATA_HOME/capshelf/locks/<hash>.lock`, or
+  `~/.local/share/capshelf/locks/<hash>.lock`. The hash is of the real path
+  of the project. A command makes the lock file while it saves the lock
+  files, the manifest, or `local.json`, and removes it after the save. The
+  file holds the process ID. A `<hash>.lock.break` file is made for a moment when a command removes
+  the lock of a stopped process.
 - **Proposal worktrees:** `$XDG_DATA_HOME/capshelf/work/promote-*`, or
   `~/.local/share/capshelf/work/promote-*`. `share`, `promote`, and the
   `marketplace` catalog commands write one for the owned clone. It is a Git
@@ -435,6 +443,7 @@ Known limits:
     `$XDG_CACHE_HOME/capshelf`
   - the owned clone, in `$XDG_DATA_HOME/capshelf/data`
   - the clone that `init --data-dir` makes, in that folder
+  - the project locks, in `$XDG_DATA_HOME/capshelf/locks`
   - the proposal worktrees, in `$XDG_DATA_HOME/capshelf/work`
   - the local bare repo that `init --new local` and `data migrate` make, in
     `$XDG_DATA_HOME/capshelf/repos` or the `--repo-dir` folder

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
-import { atomicWriteFile, ensureDir } from "./fs-utils";
+import { ensureDir } from "./fs-utils";
+import { rememberDocument, saveMergedDocument } from "./merged-save";
 import { dirname } from "node:path";
 import {
   clearInstallModeCache,
@@ -89,6 +90,7 @@ export async function loadManifest(project: string): Promise<Manifest> {
   const p = manifestReadPath(project);
   if (!p) return emptyManifest();
   const parsed: ConfigValue = JSON.parse(await readFile(p, "utf-8"));
+  if (p === manifestPath(project)) rememberDocument(p, parsed);
   // "shelves" is reserved for federation, except the plugin fence. Detect it
   // before zod parsing, because the non-strict schema would strip it and the
   // next save would silently delete the federation config or the fence.
@@ -118,6 +120,7 @@ export async function loadManifestForDataBinding(project: string): Promise<{
   const p = manifestReadPath(project);
   if (!p) return { manifest: emptyManifest(), legacyManifestPath: null };
   const parsed: ConfigValue = JSON.parse(await readFile(p, "utf-8"));
+  if (p === manifestPath(project)) rememberDocument(p, parsed);
   assertFenceOrFederation(p, parsed);
   if (isConfigObject(parsed)) delete parsed.shelves;
   if (!isConfigObject(parsed) || legacyDataRepoOf(parsed) === null) {
@@ -139,14 +142,27 @@ export async function saveManifest(
 ): Promise<void> {
   const p = manifestPath(project);
   await ensureDir(dirname(p), { root: project });
-  const normalized = ManifestSchema.parse(m);
-  const out = { ...fenceFor(normalized.plugins?.length ?? 0), ...normalized };
-  await atomicWriteFile(p, `${JSON.stringify(out, null, 2)}\n`, {
-    root: project,
+  await saveMergedDocument({
+    project,
+    path: p,
+    ours: JSON.parse(serializeManifestDocument(JSON.parse(JSON.stringify(m)))),
+    serialize: serializeManifestDocument,
   });
   // installMode may have changed, so drop the memoized value so later reads see
   // the new manifest.
   clearInstallModeCache(project);
+}
+
+/**
+ * Validates and formats a manifest. The plugin fence is computed again, because
+ * a merge can change the number of plugins.
+ */
+function serializeManifestDocument(document: ConfigValue): string {
+  if (!isConfigObject(document)) throw new Error("manifest is not an object");
+  const { shelves: _fence, ...rest } = document;
+  const normalized = ManifestSchema.parse(rest);
+  const out = { ...fenceFor(normalized.plugins?.length ?? 0), ...normalized };
+  return `${JSON.stringify(out, null, 2)}\n`;
 }
 
 export function manifestNamesForKind(

@@ -38,6 +38,11 @@ process.env.XDG_CONFIG_HOME = mkdtempSync(
   join(tmpdir(), "capshelf-test-config-"),
 );
 
+// Write commands hold a project lock in the data folder, and a command that
+// needs the owned clone makes it there. Tests must not touch the
+// contributor's own data folder.
+process.env.XDG_DATA_HOME = mkdtempSync(join(tmpdir(), "capshelf-test-data-"));
+
 // Status reads Claude Code transcripts and saves a cache, so tests must see
 // neither the contributor's transcripts nor their cache folder.
 process.env.CLAUDE_CONFIG_DIR = mkdtempSync(

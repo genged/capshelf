@@ -13,9 +13,10 @@ import {
   isSafeItemName,
   isSafeItemRoot,
 } from "./assert";
-import type { ConfigValue } from "./config-values";
+import { isConfigObject, type ConfigValue } from "./config-values";
 import { PreconditionError } from "./errors";
-import { atomicWriteFile, ensureDir, isErrno } from "./fs-utils";
+import { ensureDir, isErrno } from "./fs-utils";
+import { rememberDocument, saveMergedDocument } from "./merged-save";
 import { PRODUCT_NAME, REMOTES_LOCK_FILE } from "./identity";
 import type { ItemRef } from "./item-ref";
 import { ensureGitignored } from "./local-config";
@@ -210,6 +211,7 @@ export async function loadRemotesLock(project: string): Promise<RemotesLock> {
   const path = remotesLockPath(project);
   try {
     const document: ConfigValue = JSON.parse(await readFile(path, "utf-8"));
+    rememberDocument(path, document);
     return parseRemotesLock(document);
   } catch (error) {
     if (isErrno(error, "ENOENT")) return emptyRemotesLock();
@@ -223,7 +225,16 @@ export async function saveRemotesLock(
 ): Promise<void> {
   const path = remotesLockPath(project);
   await ensureDir(dirname(path), { root: project });
-  await atomicWriteFile(path, serializeRemotesLock(lock), { root: project });
+  await saveMergedDocument({
+    project,
+    path,
+    ours: JSON.parse(serializeRemotesLock(lock)),
+    serialize: (document) => {
+      if (!isConfigObject(document))
+        throw new Error("remotes lock is not an object");
+      return serializeRemotesLock(RemotesLockSchema.parse(document));
+    },
+  });
   // Deliberately not `saveLocalConfig`: a project may hold remote rows with no
   // data-repo binding, which `LocalConfigSchema` requires.
   await ensureGitignored(project, REMOTES_LOCK_FILE);

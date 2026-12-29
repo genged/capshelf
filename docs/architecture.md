@@ -292,6 +292,7 @@ initialized machine until `data migrate` gets consent to follow it.
 ```
  main worktree      fast-forward only, never edited
  .git/capshelf.lock serializes fetch, fast-forward, worktree, and push
+ .git/capshelf.lock.break  guards the removal of a stale lock
  detached worktree  under $XDG_DATA_HOME/capshelf/work/, one per publish,
                     removed when the command ends
  propose/<kind>-<name>  local branch, one per proposed item

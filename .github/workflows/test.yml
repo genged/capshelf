@@ -44,6 +44,33 @@ jobs:
       - name: Run bun lint with the anti-slop plugin
         run: bun run lint:anti-slop
 
+  models:
+    name: TLA+ models
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The key is the manifest, which pins the TLC version and its SHA-256.
+      - name: Cache TLC
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/capshelf-dev
+          key: tla2tools-${{ hashFiles('tla/models.json') }}
+
+      - name: Set up Bun
+        uses: ./.github/actions/bun-toolchain
+
+      - name: Check the models
+        run: bun run check:tla
+
   test:
     name: Test
     uses: ./.github/workflows/test-lane.yml
