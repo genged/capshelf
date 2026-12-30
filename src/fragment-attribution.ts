@@ -13,6 +13,8 @@ import {
   cloneConfig,
   isConfigObject,
   mergeConfigObjects,
+  mergeConfigValues,
+  removeManagedValue,
   stableStringifyConfig,
 } from "./config-values";
 import type { ConfigObject, ConfigValue } from "./config-values";
@@ -229,30 +231,13 @@ export function applyFragmentChanges(input: {
       else removeAt(next, change.path);
     }
   }
+  const given = mergeConfigObjects((input.others ?? []).map((o) => o.value));
   for (const path of input.picks ?? []) {
     const picked = valueAt(input.current, path);
     if (picked === undefined) continue;
-    if (Array.isArray(picked)) {
-      const given = new Set(
-        (input.others ?? []).flatMap((other) => {
-          const list = valueAt(other.value, path);
-          return Array.isArray(list) ? list.map(stableStringifyConfig) : [];
-        }),
-      );
-      const existing = valueAt(next, path);
-      const mine = Array.isArray(existing) ? existing : [];
-      const have = new Set(mine.map(stableStringifyConfig));
-      const added = picked.filter((entry) => {
-        const key = stableStringifyConfig(entry);
-        return !given.has(key) && !have.has(key);
-      });
-      setAt(next, path, [
-        ...mine,
-        ...added.map((entry): ConfigValue => cloneConfig(entry)),
-      ]);
-    } else {
-      setAt(next, path, cloneConfig(picked));
-    }
+    const remainder = removeManagedValue(picked, valueAt(given, path));
+    if (remainder === undefined) continue;
+    setAt(next, path, mergeConfigValues(valueAt(next, path), remainder));
   }
   return next;
 }

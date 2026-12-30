@@ -138,6 +138,36 @@ describe("settings edited in the project file", () => {
   );
 
   test(
+    "promote --pick on an object path skips entries another fragment gives",
+    async () => {
+      const { run, project, remote } = await setup("direct");
+      await editSettings(project, (settings) => {
+        settings.permissions.allow.push("Bash(make build)");
+      });
+      expect(
+        run(project, [
+          "promote",
+          "settings/security",
+          "--pick",
+          "permissions",
+          "--yes",
+        ]).exitCode,
+      ).toBe(0);
+      const security = await remoteJson(
+        remote,
+        "main",
+        "settings/security/settings.json",
+      );
+      expect(security.permissions.allow).toEqual([
+        "Read(*)",
+        "Bash(make build)",
+      ]);
+      expect(security.permissions.deny).toEqual(["Bash(rm -rf:*)"]);
+    },
+    CLI_INTEGRATION_TEST_TIMEOUT_MS,
+  );
+
+  test(
     "a value that two fragments give stops promote and names both",
     async () => {
       const { run, project } = await setup("direct");
