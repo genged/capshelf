@@ -7,8 +7,12 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
-import { stableStringifyConfig } from "./config-values";
-import type { ConfigObject } from "./config-values";
+import {
+  configPathLabel,
+  isConfigObject,
+  stableStringifyConfig,
+} from "./config-values";
+import type { ConfigObject, ConfigValue } from "./config-values";
 import { PreconditionError } from "./errors";
 import {
   applyFragmentChanges,
@@ -65,6 +69,8 @@ export async function fragmentProjectEdits(input: {
   const picks = (input.picks ?? []).map((pick) => pick.split("."));
   const edits: FragmentSourceEdit[] = [];
   const ambiguous: FragmentChange[] = [];
+  const outputsRead: string[] = [];
+  const picksFound = new Set<number>();
   for (const source of presentSources(loaded.presence)) {
     const value = loaded.values.get(source.relPath);
     if (value === undefined) continue;
@@ -75,6 +81,10 @@ export async function fragmentProjectEdits(input: {
       await readFile(outputPath, "utf-8"),
       relative(project, outputPath),
     );
+    outputsRead.push(relative(project, outputPath));
+    picks.forEach((segments, index) => {
+      if (hasOwnPath(current, segments)) picksFound.add(index);
+    });
     const fragments = await fragmentValuesForTarget({
       dataRepo,
       manifest,
@@ -103,6 +113,17 @@ export async function fragmentProjectEdits(input: {
       changes: sole,
     });
   }
+  const missing = picks.filter((_, index) => !picksFound.has(index));
+  if (missing.length > 0) {
+    const labels = missing.map((segments) => configPathLabel(segments));
+    const where =
+      outputsRead.length > 0
+        ? `in ${outputsRead.join(", ")}`
+        : "(no generated output exists)";
+    throw new PreconditionError(`no value at ${labels.join(", ")} ${where}`, {
+      hint: "--pick takes a dotted path into the output file",
+    });
+  }
   return { edits, ambiguous };
 }
 
@@ -120,4 +141,18 @@ export function ambiguousEditError(
       hint: "undo the change in the project file, or remove the value from all but one fragment first",
     },
   );
+}
+
+function hasOwnPath(
+  value: ConfigValue | undefined,
+  segments: readonly string[],
+): boolean {
+  let current = value;
+  for (const segment of segments) {
+    if (!isConfigObject(current) || !Object.hasOwn(current, segment)) {
+      return false;
+    }
+    current = current[segment];
+  }
+  return true;
 }
