@@ -32,6 +32,7 @@ function bundleOf(refs: string[], name = "b"): Bundle {
     }),
     warnings: [],
     unknownKinds: [],
+    unknownFields: [],
     invalidIncludes: [],
   };
 }
