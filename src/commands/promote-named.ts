@@ -224,7 +224,14 @@ export async function promoteOne(
       ...(choice !== undefined && { choice }),
       promoteIn: (repo, projectLock, localLock) =>
         opts.local
-          ? promoteLocalTracked(project, repo, localLock, ref, opts)
+          ? promoteLocalTracked(
+              project,
+              repo,
+              projectLock,
+              localLock,
+              ref,
+              opts,
+            )
           : promoteProjectTracked(
               project,
               repo,
@@ -244,6 +251,7 @@ export async function promoteOne(
     result = await promoteLocalTracked(
       project,
       dataRepo,
+      writableLock,
       writableLocalLock,
       ref,
       opts,
@@ -657,12 +665,22 @@ export async function promoteSubagent(
 async function promoteLocalTracked(
   project: string,
   dataRepo: string,
+  projectLock: WritableLock,
   localLock: WritableLock,
   ref: ReturnType<typeof parseItemRef>,
   opts: PromoteOptions,
 ): Promise<PromoteResult> {
   const key = lockKeyForRef(localLock, ref, "data");
   if (!key) {
+    const projectKey = lockKeyForRef(projectLock, ref, "data");
+    if (projectKey) {
+      const parsed = parseLockKey(projectKey);
+      const display = `${parsed.kind}/${parsed.name}`;
+      throw new NotFoundError(
+        `not tracked in local scope: ${display}\n` +
+          `  found in project scope; run: capshelf promote ${shellArg(display)}`,
+      );
+    }
     if (ref.kind === undefined || installsAtSkillTarget(ref.kind)) {
       const external = await findSkillsShSkill(project, ref.name);
       if (external) {
